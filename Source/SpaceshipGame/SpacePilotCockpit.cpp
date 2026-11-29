@@ -1,0 +1,366 @@
+#include "Async/Async.h"
+#include "Containers/Queue.h"
+#include "SpacePilotPawn.h"
+
+#include "GameFramework/PlayerController.h"
+#include "SpaceshipHUD.h"
+
+#if PLATFORM_MAC || PLATFORM_WINDOWS
+#include "Dom/JsonObject.h"
+#include "HAL/FileManager.h"
+#include "Serialization/JsonSerializer.h"
+
+#if PLATFORM_MAC
+#include <fcntl.h>
+#include <sys/ioctl.h>
+#include <termios.h>
+#include <unistd.h>
+#else
+#include "Windows/WindowsHWrapper.h"
+#endif
+
+namespace
+{
+	int64 OpenPanelPort(const FString& Path)
+	{
+#if PLATFORM_MAC
+		const int Descriptor = open(TCHAR_TO_UTF8(*Path), O_RDWR | O_NOCTTY | O_NONBLOCK);
+		if (Descriptor < 0)
+		{
+			return -1;
+		}
+		termios Settings{};
+		if (ioctl(Descriptor, TIOCEXCL) == 0 && tcgetattr(Descriptor, &Settings) == 0)
+		{
+			cfmakeraw(&Settings);
+			Settings.c_cflag |= CLOCAL | CREAD;
+			if (cfsetspeed(&Settings, B115200) == 0 && tcsetattr(Descriptor, TCSANOW, &Settings) == 0)
+			{
+				return Descriptor;
+			}
+		}
+		close(Descriptor);
+		return -1;
+#else
+		HANDLE Port = ::CreateFileW(*Path, GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+		if (Port == INVALID_HANDLE_VALUE) return -1;
+		DCB Settings{};
+		Settings.DCBlength = sizeof(Settings);
+		COMMTIMEOUTS Timeouts{};
+		Timeouts.ReadIntervalTimeout = MAXDWORD;
+		Timeouts.WriteTotalTimeoutConstant = 5;
+		if (::GetCommState(Port, &Settings))
+		{
+			Settings.BaudRate = CBR_115200;
+			Settings.ByteSize = 8;
+			Settings.Parity = NOPARITY;
+			Settings.StopBits = ONESTOPBIT;
+			Settings.fBinary = true;
+			Settings.fParity = Settings.fOutxCtsFlow = Settings.fOutxDsrFlow = false;
+			Settings.fOutX = Settings.fInX = Settings.fDsrSensitivity = false;
+			Settings.fDtrControl = DTR_CONTROL_ENABLE;
+			Settings.fRtsControl = RTS_CONTROL_ENABLE;
+			if (::SetCommState(Port, &Settings) && ::SetCommTimeouts(Port, &Timeouts))
+			{
+				return reinterpret_cast<int64>(Port);
+			}
+		}
+		::CloseHandle(Port);
+		return -1;
+#endif
+	}
+
+	void ClosePanelPort(int64 Port)
+	{
+#if PLATFORM_MAC
+		close(static_cast<int>(Port));
+#else
+		::CloseHandle(reinterpret_cast<HANDLE>(Port));
+#endif
+	}
+
+	int32 ReadPanelPort(int64 Port, uint8* Data, int32 Size)
+	{
+#if PLATFORM_MAC
+		return static_cast<int32>(read(static_cast<int>(Port), Data, Size));
+#else
+		DWORD Count = 0;
+		return ::ReadFile(reinterpret_cast<HANDLE>(Port), Data, Size, &Count, nullptr) ? static_cast<int32>(Count) : -1;
+#endif
+	}
+
+	int32 WritePanelPort(int64 Port, const char* Data, int32 Size)
+	{
+#if PLATFORM_MAC
+		return static_cast<int32>(write(static_cast<int>(Port), Data, Size));
+#else
+		DWORD Count = 0;
+		::WriteFile(reinterpret_cast<HANDLE>(Port), Data, Size, &Count, nullptr);
+		return static_cast<int32>(Count);
+#endif
+	}
+
+	TArray<FString> FindPanelPorts()
+	{
+		TArray<FString> Ports;
+#if PLATFORM_MAC
+		TArray<FString> Devices;
+		IFileManager::Get().FindFiles(Devices, TEXT("/dev/cu.*"), true, false);
+		for (const FString& Name : Devices)
+		{
+			if (Name.StartsWith(TEXT("cu.usb")) || Name.StartsWith(TEXT("cu.SLAB_USB")) ||
+				Name.StartsWith(TEXT("cu.wchusb")))
+			{
+				Ports.Add(TEXT("/dev/") + Name);
+			}
+		}
+#else
+		TArray<WCHAR> Names;
+		Names.SetNumUninitialized(32768);
+		if (::QueryDosDeviceW(nullptr, Names.GetData(), Names.Num()))
+		{
+			for (const WCHAR* Name = Names.GetData(); *Name; Name += FCStringWide::Strlen(Name) + 1)
+			{
+				const FString Device(Name);
+				if (Device.StartsWith(TEXT("COM")) && Device.Len() > 3 && Device.Mid(3).IsNumeric())
+				{
+					Ports.Add(TEXT("\\\\.\\") + Device);
+				}
+			}
+		}
+#endif
+		return Ports;
+	}
+
+	void SendPanelMessage(int64 Descriptor, const TSharedRef<FJsonObject>& Message)
+	{
+		FString Line;
+		const auto Writer = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Line);
+		FJsonSerializer::Serialize(Message, Writer);
+		Line += TEXT("\n");
+		const FTCHARToUTF8 Bytes(*Line);
+		const int32 Written = WritePanelPort(Descriptor, Bytes.Get(), Bytes.Length());
+		if (Written >= 0 && Written < Bytes.Length())
+		{
+			// End a truncated frame so the next update can be decoded independently.
+			const char Newline = '\n';
+			WritePanelPort(Descriptor, &Newline, 1);
+		}
+	}
+}
+#endif
+
+#if PLATFORM_MAC || PLATFORM_WINDOWS
+struct ASpacePilotPawn::FPanelIO
+{
+	struct FPanelPort
+	{
+		FString Path;
+		TArray<uint8> Incoming;
+		int64 Descriptor = -1;
+		int32 Role = 0;
+		double LastReply = 0.0;
+		bool bDropLine = false;
+	};
+	TArray<FPanelPort> PanelPorts;
+	TQueue<TPair<FString, FString>, EQueueMode::Spsc> Events;
+	TAtomic<bool> Busy{false};
+
+	~FPanelIO()
+	{
+		for (const FPanelPort& Port : PanelPorts) ClosePanelPort(Port.Descriptor);
+	}
+
+	void Poll(const TSharedRef<FJsonObject>& Oled, const TSharedRef<FJsonObject>& Systems)
+	{
+		const double Now = FPlatformTime::Seconds();
+		const auto Hello = MakeShared<FJsonObject>();
+		Hello->SetNumberField(TEXT("v"), 1);
+		Hello->SetStringField(TEXT("type"), TEXT("hello"));
+		const auto Queue = [this](const FString& Action, const FString& Page)
+		{
+			Events.Enqueue(TPair<FString, FString>(Action, Page));
+		};
+		PanelPorts.RemoveAll([Now](const FPanelPort& Port)
+		{
+			if (Now - Port.LastReply <= (Port.Role ? 4.0 : 8.0))
+			{
+				return false;
+			}
+			ClosePanelPort(Port.Descriptor);
+			return true;
+		});
+
+		for (const FString& Path : FindPanelPorts())
+		{
+			if (!PanelPorts.ContainsByPredicate([&Path](const FPanelPort& Port) { return Port.Path == Path; }))
+			{
+				const int64 Descriptor = OpenPanelPort(Path);
+				if (Descriptor >= 0)
+				{
+					FPanelPort& Port = PanelPorts.AddDefaulted_GetRef();
+					Port.Descriptor = Descriptor;
+					Port.Path = Path;
+					Port.LastReply = Now;
+				}
+			}
+		}
+
+		for (FPanelPort& Port : PanelPorts)
+		{
+			uint8 Buffer[2048];
+			const int32 Count = ReadPanelPort(Port.Descriptor, Buffer, sizeof(Buffer));
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				const uint8 Byte = Buffer[Index];
+				if (Byte != '\n')
+				{
+					if (Port.Incoming.Num() >= 1024)
+					{
+						Port.bDropLine = true;
+					}
+					if (!Port.bDropLine)
+					{
+						Port.Incoming.Add(Byte);
+					}
+					continue;
+				}
+				TSharedPtr<FJsonObject> Input;
+				if (!Port.bDropLine && Port.Incoming.Num())
+				{
+					Port.Incoming.Add(0);
+					FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(UTF8_TO_TCHAR(Port.Incoming.GetData())), Input);
+				}
+				Port.Incoming.Reset();
+				Port.bDropLine = false;
+				int32 Version = 0;
+				FString Type, Board, Id, Event;
+				if (!Input || !Input->TryGetNumberField(TEXT("v"), Version) || Version != 1 ||
+					!Input->TryGetStringField(TEXT("type"), Type))
+				{
+					continue;
+				}
+				Input->TryGetStringField(TEXT("board"), Board);
+				Input->TryGetStringField(TEXT("id"), Id);
+				Input->TryGetStringField(TEXT("event"), Event);
+				if (Type == TEXT("hello"))
+				{
+					const int32 PreviousRole = Port.Role;
+					Port.Role = Board == TEXT("ESP32_2") ? 1 : Board == TEXT("ESP32_SYSTEMS") ? 2 : 0;
+					if (Port.Role)
+					{
+						Port.LastReply = Now;
+						if (Port.Role != PreviousRole) UE_LOG(LogTemp, Log, TEXT("Cockpit panel %s connected on %s"), *Board, *Port.Path);
+					}
+				}
+				else if (Type == TEXT("ack") && Port.Role)
+				{
+					Port.LastReply = Now;
+				}
+				else if (Port.Role == 1 && Type == TEXT("input") && Board == TEXT("ESP32_2") &&
+					Id == TEXT("panel_5_16mm_button_1") && Event == TEXT("press"))
+				{
+					Queue(TEXT("copilot"), FString());
+				}
+				else if (Port.Role == 2 && Type == TEXT("touch") && Board == TEXT("ESP32_SYSTEMS"))
+				{
+					FString Action;
+					Input->TryGetStringField(TEXT("action"), Action);
+					FString Page;
+					Input->TryGetStringField(TEXT("page"), Page);
+					Queue(Action, Page);
+				}
+			}
+
+			SendPanelMessage(Port.Descriptor, Port.Role == 1 ? Oled : Port.Role == 2 ? Systems : Hello);
+		}
+		Busy.Store(false);
+	}
+};
+#endif
+
+void ASpacePilotPawn::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+#if PLATFORM_MAC || PLATFORM_WINDOWS
+	if (PanelIO) Async(EAsyncExecution::ThreadPool, [IO = MoveTemp(PanelIO)]() mutable { IO.Reset(); });
+#endif
+	Super::EndPlay(EndPlayReason);
+}
+
+void ASpacePilotPawn::UpdateCockpitPanels(float DeltaSeconds)
+{
+#if PLATFORM_MAC || PLATFORM_WINDOWS
+	APlayerController* PC = Cast<APlayerController>(GetController());
+	if (!PC || !PC->IsLocalController()) return;
+	auto* HUD = PC->GetHUD<ASpaceshipHUD>();
+	if (!PanelIO) PanelIO = MakeShared<FPanelIO, ESPMode::ThreadSafe>();
+	TPair<FString, FString> Event;
+	while (PanelIO->Events.Dequeue(Event))
+	{
+		const FString& Action = Event.Key;
+		const FString& Page = Event.Value;
+		if (Action == TEXT("copilot") && HUD) HUD->PressCoPilotButton();
+		else if (Action == TEXT("select_jump")) SelectJump();
+		else if (Action == TEXT("confirm_jump")) ConfirmJump();
+		else if (Action == TEXT("next_target")) CycleJumpTarget();
+		if (Action == TEXT("page") && (Page == TEXT("overview") || Page == TEXT("engineering") ||
+			Page == TEXT("comms") || Page == TEXT("diagnostics") || Page == TEXT("navigation")))
+		{
+			PanelPage = Page;
+		}
+	}
+	const double Now = FPlatformTime::Seconds();
+	if (Now < NextPanelUpdate || PanelIO->Busy.Load()) return;
+	NextPanelUpdate = Now + 0.25;
+	const int32 Percent = FMath::FloorToInt(Throttle * 100.0f);
+	const int32 Speed = HasSolarFlight() ? 0 : FMath::RoundToInt(CurrentSpeed);
+	TSharedPtr<FJsonObject> Oled, Systems;
+	{
+		const auto Output = MakeShared<FJsonObject>();
+		Output->SetNumberField(TEXT("v"), 1);
+		Output->SetStringField(TEXT("type"), TEXT("display"));
+		Output->SetStringField(TEXT("id"), TEXT("panel_5_1in_screen_1"));
+		Output->SetNumberField(TEXT("throttle"), Percent);
+		Output->SetNumberField(TEXT("speed"), Speed);
+		if (HasSolarFlight())
+		{
+			Output->SetNumberField(TEXT("speed_km_s"), CurrentSpeed / 100000.0);
+			Output->SetNumberField(TEXT("speed_range"), SpeedRange);
+		}
+		Output->SetArrayField(TEXT("lines"), {
+			MakeShared<FJsonValueString>(FString::Printf(TEXT("THROTTLE %d%%"), Percent)),
+			MakeShared<FJsonValueString>(HasSolarFlight() ? FString::Printf(TEXT("%.3f km/s"), CurrentSpeed / 100000.0) : FString::Printf(TEXT("SPEED %d cm/s"), Speed))
+		});
+		const auto Lamp = MakeShared<FJsonObject>();
+		Lamp->SetStringField(TEXT("id"), TEXT("panel_5_22mm_light_1"));
+		Lamp->SetBoolField(TEXT("on"), HUD && HUD->IsCoPilotLampOn());
+		Output->SetStringField(TEXT("lamp_mode"), TEXT("copilot"));
+		Output->SetObjectField(TEXT("lamp"), Lamp);
+		Oled = Output;
+	}
+	{
+		const auto Output = MakeShared<FJsonObject>();
+		Output->SetNumberField(TEXT("v"), 1);
+		Output->SetStringField(TEXT("type"), TEXT("state"));
+		Output->SetStringField(TEXT("id"), TEXT("panel_5_3in_screen_1"));
+		const auto State = MakeShared<FJsonObject>();
+		State->SetStringField(TEXT("panel_page"), PanelPage);
+		State->SetStringField(TEXT("message"), TEXT("FLIGHT TEST"));
+		State->SetStringField(TEXT("last_event"), TEXT("ARROWS / WASD: FLIGHT   R: RESET"));
+		State->SetNumberField(TEXT("throttle"), Percent);
+		State->SetNumberField(TEXT("speed"), Speed);
+		WriteSolarTelemetry(*State);
+		State->SetNumberField(TEXT("stick_x"), FMath::RoundToInt(PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftX) * 100));
+		State->SetNumberField(TEXT("stick_y"), FMath::RoundToInt(PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftY) * 100));
+		State->SetNumberField(TEXT("stick_twist"), FMath::RoundToInt(PC->GetInputAnalogKeyState(EKeys::Gamepad_RightX) * 100));
+		State->SetNumberField(TEXT("stick_slider"), FMath::RoundToInt(PC->GetInputAnalogKeyState(EKeys::Gamepad_RightTriggerAxis) * 100));
+		Output->SetObjectField(TEXT("state"), State);
+		Systems = Output;
+	}
+	PanelIO->Busy.Store(true);
+	Async(EAsyncExecution::ThreadPool, [IO = PanelIO, Oled = Oled.ToSharedRef(), Systems = Systems.ToSharedRef()]
+	{
+		IO->Poll(Oled, Systems);
+	});
+#endif
+}

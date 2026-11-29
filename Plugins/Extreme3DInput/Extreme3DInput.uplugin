@@ -1,0 +1,17 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0",
+	"FriendlyName": "Logitech Extreme 3D Pro Input",
+	"Description": "Maps the Logitech Extreme 3D Pro USB HID controls to Unreal gamepad inputs on macOS.",
+	"Category": "Input Devices",
+	"CanContainContent": false,
+	"Modules": [
+		{
+			"Name": "Extreme3DInput",
+			"Type": "Runtime",
+			"LoadingPhase": "Default",
+			"PlatformAllowList": [ "Mac" ]
+		}
+	]
+}
