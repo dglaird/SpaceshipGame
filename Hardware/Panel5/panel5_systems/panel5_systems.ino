@@ -108,6 +108,9 @@ void gauge(const char *label, int value, int x) {
   if (filled < 132) lcd->fillRect(x + filled, 138, 132 - filled, 10, CARD);
 }
 
+bool cockpitVisible = false;
+double radarRangeKm = 0;
+
 void drawPage() {
   lcd->startWrite();
   // Live telemetry overwrites fields in place. Clear only for a layout change.
@@ -143,7 +146,7 @@ void drawPage() {
       field("Sun " + String(sunDistance, 0) + " km", 37, 16, 87);
       field("X " + String(coordX, 0) + " km", 30, 16, 117);
       field("Y " + String(coordY, 0) + " km", 30, 16, 140);
-      field("Z " + String(coordZ, 0) + " km", 30, 16, 163);
+      field("Radar " + String(radarRangeKm, 0) + " km  (tap)", 38, 16, 163);
       field(boundary ? "Turn toward the flight area" : "Jump to " + jumpTarget + "  " + String(jumpDistance, 0) + " km", 38, 16, 193);
       if (jumpState == "jumping") {
         drawAction("SLIP-SPACE");
@@ -204,6 +207,15 @@ void processLine() {
   if (strcmp(msg["type"] | "", "state") != 0 ||
       strcmp(msg["id"] | "", "panel_5_3in_screen_1") != 0 || !msg["state"].is<JsonObject>()) return;
   JsonObject state = msg["state"];
+  const bool visible = state["dashboard"] | true;
+  const double range = state["radar_range_km"] | 0.0;
+  if (visible != cockpitVisible) {
+    cockpitVisible = visible;
+    lcd->setBrightness(visible ? 180 : 0);
+    dirty = layoutDirty = true;
+  }
+  dirty |= radarRangeKm != range;
+  radarRangeKm = range;
   int velocity = max(0, state["speed"] | 0);
   int x = constrain(state["stick_x"] | 0, -100, 100);
   int y = constrain(state["stick_y"] | 0, -100, 100);
@@ -244,6 +256,7 @@ void processLine() {
 }
 
 void calibrate() {
+  lcd->setBrightness(180);
   uint16_t data[8];
   lcd->fillScreen(BG); text("Touch each target as it appears", 12, 145, 2);
   lcd->calibrateTouch(data, uint16_t(TFT_WHITE), BG, 15);
@@ -260,7 +273,7 @@ void setup() {
   uint8_t address = TOUCH_VARIANT == 2 ? 0 : probeCapacitive();
   isCapacitive = TOUCH_VARIANT == 1 || address != 0;
   lcd = new ShipDisplay(isCapacitive, address ? address : 0x5D);
-  lcd->init(); lcd->setRotation(SCREEN_ROTATION); lcd->setBrightness(180);
+  lcd->init(); lcd->setRotation(SCREEN_ROTATION); lcd->setBrightness(0);
   storage.begin("ship-touch", false);
   if (!isCapacitive) {
     uint16_t data[8];
@@ -284,11 +297,12 @@ void loop() {
   }
   if (!isCapacitive && digitalRead(0) == LOW && !bootConsumed) {
     if (!bootHeld) bootHeld = millis();
-    if (millis() - bootHeld > 2000) { bootConsumed = true; calibrate(); bootHeld = 0; }
+    if (millis() - bootHeld > 2000) { bootConsumed = true; calibrate(); lcd->setBrightness(cockpitVisible ? 180 : 0); bootHeld = 0; }
   } else if (digitalRead(0) == HIGH) { bootHeld = 0; bootConsumed = false; }
   int32_t x, y;
   bool touched = calibrated && lcd->getTouch(&x, &y);
-  if (touched && !touchHeld) {
+  if (touched && !touchHeld && cockpitVisible) {
+    if (page == "navigation" && usbLinked && y >= 155 && y < 190) sendTouch("radar_range");
     if (y >= 280 && y < 320 && x >= 0 && x < 480) {
       const char *pages[] = {"overview", "engineering", "comms", "diagnostics", "navigation"};
       dirty |= page != pages[x / 96];
@@ -305,7 +319,7 @@ void loop() {
     }
   }
   touchHeld = touched;
-  if (usbLinked && millis() - lastState > 3000) { usbLinked = false; layoutDirty = page == "navigation"; lastEvent = "LINK LOST - reconnect computer"; dirty = true; }
+  if (usbLinked && millis() - lastState > 3000) { usbLinked = false; cockpitVisible = false; lcd->setBrightness(0); layoutDirty = page == "navigation"; lastEvent = "LINK LOST - reconnect computer"; dirty = true; }
   static unsigned long lastSecond = 0;
   if (millis() - lastSecond >= 1000) { lastSecond = millis(); if (page == "diagnostics") dirty = true; }
   if (colorTestUntil && (long)(millis() - colorTestUntil) >= 0) { colorTestUntil = 0; dirty = layoutDirty = true; }

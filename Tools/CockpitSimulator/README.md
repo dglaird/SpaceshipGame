@@ -1,5 +1,30 @@
 # Ship systems touchscreen and console controls
 
+## December 4 four-board bench test
+
+Upload the matching sketch under `Hardware/BenchTests/esp32_N_bench` using
+**ESP32 Dev Module**. Keep the sketch folders together with their shared headers.
+Use **U8g2** and **ArduinoJson 7**. Connect one board at a time for uploads, then
+close Arduino Serial Monitor and quit the game before connecting the boards to
+the simulator. The existing 3.5-inch touchscreen can connect under
+**ESP32_SYSTEMS** with its current sketch.
+
+| Board | Bench behavior |
+|---|---|
+| ESP32_1 | Five Panel 1 rockers control their matching lamps locally. The Panel 6 SSD1309 OLED shows their states. |
+| ESP32_2 | Panel 5 OLED shows simulated throttle and speed. Button 1 answers the Co-Pilot 22 mm lamp prompt and also drives the first pair of 6 mm lamps while held. The Panel 5 rocker controls the second pair. The Panel 3 rocker drives its three indicators. Panel 3 and 5 pots report raw readings. |
+| ESP32_3 | Panel 6 buttons drive their corresponding lights while held. Button 1 uses D5. Panel 6 slider and Panel 4 pots report raw readings. The Panel 4 rocker drives both Panel 4 lights. Its OLED test assumes a 128×64 I²C SH1106. |
+| ESP32_4 | Panel 5 Button 2 acknowledges the alarm, Button 3 acknowledges the message, and the Panel 6 large button simulates a hit. These actions require the simulator. |
+
+With the simulator running, select each USB port in its corresponding controller
+card and click **Connect**. The cards show live input states, activation counts,
+GPIO output states and raw ADC readings. Verify physical lamps separately. Leave
+the large button's lamp holder disconnected until its voltage is confirmed, as
+specified in the December 4 wiring workbook. The ESP32_4 bench scope is Panels
+5 and 6. The Panel 3 HDMI screen can show the browser via the computer.
+
+The rest of this guide covers the original Panel 5 sketches and simulator controls.
+
 The simulator runs in Python for bench testing. The packaged macOS game talks to the panels directly over USB. Quit one before using the other so the serial ports are available. Two USB-connected ESP32s exchange
 newline-delimited JSON with it. Both boards can share a powered USB data hub.
 No GPIO wires connect the two boards to one another.

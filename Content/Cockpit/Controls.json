@@ -1,0 +1,501 @@
+{
+  "schema_version": 1,
+  "panels": [
+    {
+      "number": 1,
+      "controls": [
+        {
+          "id": "P1 Rocker 1",
+          "label": "Rocker 1",
+          "board": "ESP32_1",
+          "pin": 32,
+          "kind": "rocker",
+          "action": "rocker",
+          "index": 0
+        },
+        {
+          "id": "P1 Rocker 2",
+          "label": "Rocker 2",
+          "board": "ESP32_1",
+          "pin": 33,
+          "kind": "rocker",
+          "action": "rocker",
+          "index": 1
+        },
+        {
+          "id": "P1 Rocker 3",
+          "label": "Rocker 3",
+          "board": "ESP32_1",
+          "pin": 25,
+          "kind": "rocker",
+          "action": "rocker",
+          "index": 2
+        },
+        {
+          "id": "P1 Rocker 4",
+          "label": "Rocker 4",
+          "board": "ESP32_1",
+          "pin": 27,
+          "kind": "rocker",
+          "action": "rocker",
+          "index": 3
+        },
+        {
+          "id": "P1 Rocker 5",
+          "label": "Rocker 5",
+          "board": "ESP32_1",
+          "pin": 4,
+          "kind": "rocker",
+          "action": "rocker",
+          "index": 4
+        },
+        {
+          "id": "P1 Light 1",
+          "label": "Light 1",
+          "board": "ESP32_1",
+          "pin": 13,
+          "kind": "lamp",
+          "effect": "launch_indicator",
+          "index": 0
+        },
+        {
+          "id": "P1 Light 2",
+          "label": "Light 2",
+          "board": "ESP32_1",
+          "pin": 14,
+          "kind": "lamp",
+          "effect": "launch_indicator",
+          "index": 1
+        },
+        {
+          "id": "P1 Light 3",
+          "label": "Light 3",
+          "board": "ESP32_1",
+          "pin": 18,
+          "kind": "lamp",
+          "effect": "launch_indicator",
+          "index": 2
+        },
+        {
+          "id": "P1 Light 4",
+          "label": "Light 4",
+          "board": "ESP32_1",
+          "pin": 19,
+          "kind": "lamp",
+          "effect": "launch_indicator",
+          "index": 3
+        },
+        {
+          "id": "P1 Light 5",
+          "label": "Light 5",
+          "board": "ESP32_1",
+          "pin": 26,
+          "kind": "lamp",
+          "effect": "launch_indicator",
+          "index": 4
+        }
+      ],
+      "screens": []
+    },
+    {
+      "number": 2,
+      "controls": [
+        {
+          "id": "P2 Button 1_1",
+          "label": "Button 1_1",
+          "board": "ESP32_4",
+          "pin": 32,
+          "kind": "button"
+        },
+        {
+          "id": "P2 Button 1_2",
+          "label": "Button 1_2",
+          "board": "ESP32_4",
+          "pin": 33,
+          "kind": "button"
+        },
+        {
+          "id": "P2 Button 1_3",
+          "label": "Button 1_3",
+          "board": "ESP32_4",
+          "pin": 25,
+          "kind": "button"
+        },
+        {
+          "id": "P2 Button 1_4",
+          "label": "Button 1_4",
+          "board": "ESP32_4",
+          "pin": 26,
+          "kind": "button"
+        },
+        {
+          "id": "P2 Button 2_1",
+          "label": "Button 2_1",
+          "board": "ESP32_4",
+          "pin": 27,
+          "kind": "button"
+        },
+        {
+          "id": "P2 Button 2_2",
+          "label": "Button 2_2",
+          "board": "ESP32_4",
+          "pin": 4,
+          "kind": "button"
+        },
+        {
+          "id": "P2 Button 2_3",
+          "label": "Button 2_3",
+          "board": "ESP32_4",
+          "pin": 21,
+          "kind": "button"
+        },
+        {
+          "id": "P2 Button 2_4",
+          "label": "Button 2_4",
+          "board": "ESP32_4",
+          "pin": 22,
+          "kind": "button"
+        },
+        {
+          "id": "P2 Light 1",
+          "label": "Light 1",
+          "board": "ESP32_4",
+          "pin": 13,
+          "kind": "lamp",
+          "effect": "station",
+          "index": 0
+        },
+        {
+          "id": "P2 Light 2",
+          "label": "Light 2",
+          "board": "ESP32_4",
+          "pin": 14,
+          "kind": "lamp",
+          "effect": "station",
+          "index": 0
+        },
+        {
+          "id": "P2 Light 3",
+          "label": "Light 3",
+          "board": "ESP32_4",
+          "pin": 18,
+          "kind": "lamp",
+          "effect": "station",
+          "index": 0
+        },
+        {
+          "id": "P2 Light 4",
+          "label": "Light 4",
+          "board": "ESP32_4",
+          "pin": 19,
+          "kind": "lamp",
+          "effect": "station",
+          "index": 0
+        }
+      ],
+      "screens": []
+    },
+    {
+      "number": 3,
+      "controls": [
+        {
+          "id": "P3 Light 1",
+          "label": "Light 1",
+          "board": "ESP32_2",
+          "pin": 13,
+          "kind": "lamp",
+          "effect": "station",
+          "index": 1
+        },
+        {
+          "id": "P3 Light 2",
+          "label": "Light 2",
+          "board": "ESP32_2",
+          "pin": 14,
+          "kind": "lamp",
+          "effect": "station",
+          "index": 1
+        },
+        {
+          "id": "P3 Light 3",
+          "label": "Light 3",
+          "board": "ESP32_2",
+          "pin": 18,
+          "kind": "lamp",
+          "effect": "station",
+          "index": 1
+        }
+      ],
+      "screens": []
+    },
+    {
+      "number": 4,
+      "controls": [
+        {
+          "id": "P4 Rocker 1",
+          "label": "Rocker 1",
+          "board": "ESP32_3",
+          "pin": 25,
+          "kind": "rocker"
+        },
+        {
+          "id": "P4 Light 1",
+          "label": "Light 1",
+          "board": "ESP32_3",
+          "pin": 13,
+          "kind": "lamp",
+          "effect": "station",
+          "index": 2
+        },
+        {
+          "id": "P4 Light 2",
+          "label": "Light 2",
+          "board": "ESP32_3",
+          "pin": 14,
+          "kind": "lamp",
+          "effect": "station",
+          "index": 2
+        },
+        {
+          "id": "P4 Rotary",
+          "label": "Rotary",
+          "board": "ESP32_3",
+          "pin": 32,
+          "kind": "analog"
+        }
+      ],
+      "screens": [
+        "health"
+      ]
+    },
+    {
+      "number": 5,
+      "controls": [
+        {
+          "id": "P5 Button 1",
+          "label": "Button 1",
+          "board": "ESP32_2",
+          "pin": 25,
+          "kind": "button",
+          "action": "copilot"
+        },
+        {
+          "id": "P5 Rocker 1",
+          "label": "Rocker 1",
+          "board": "ESP32_2",
+          "pin": 27,
+          "kind": "rocker"
+        },
+        {
+          "id": "P5 22mm Light",
+          "label": "22mm Light",
+          "board": "ESP32_2",
+          "pin": 26,
+          "kind": "lamp",
+          "effect": "relay"
+        },
+        {
+          "id": "P5 Light 1.1",
+          "label": "Light 1.1",
+          "board": "ESP32_2",
+          "pin": 19,
+          "kind": "lamp",
+          "effect": "station",
+          "index": 3
+        },
+        {
+          "id": "P5 Light 1.2",
+          "label": "Light 1.2",
+          "board": "ESP32_2",
+          "pin": 23,
+          "kind": "lamp",
+          "effect": "station",
+          "index": 3
+        },
+        {
+          "id": "P5 Light 2.1",
+          "label": "Light 2.1",
+          "board": "ESP32_2",
+          "pin": 16,
+          "kind": "lamp",
+          "effect": "station",
+          "index": 3
+        },
+        {
+          "id": "P5 Light 2.2",
+          "label": "Light 2.2",
+          "board": "ESP32_2",
+          "pin": 17,
+          "kind": "lamp",
+          "effect": "station",
+          "index": 3
+        },
+        {
+          "id": "P5 Slider 1",
+          "label": "Slider 1",
+          "board": "ESP32_2",
+          "pin": 34,
+          "kind": "analog",
+          "action": "radar_coarse"
+        },
+        {
+          "id": "P5 Slider 2",
+          "label": "Slider 2",
+          "board": "ESP32_2",
+          "pin": 35,
+          "kind": "analog",
+          "action": "radar_fine"
+        },
+        {
+          "id": "P5 Rotary",
+          "label": "Rotary",
+          "board": "ESP32_2",
+          "pin": 36,
+          "kind": "analog"
+        },
+        {
+          "id": "P5 Button 2",
+          "label": "Button 2",
+          "board": "ESP32_4",
+          "pin": 16,
+          "kind": "button"
+        },
+        {
+          "id": "P5 Button 3",
+          "label": "Button 3",
+          "board": "ESP32_4",
+          "pin": 17,
+          "kind": "button"
+        },
+        {
+          "id": "next_target",
+          "label": "Next target",
+          "board": "ESP32_SYSTEMS",
+          "kind": "touch",
+          "action": "next_target"
+        },
+        {
+          "id": "select_jump",
+          "label": "Arm jump",
+          "board": "ESP32_SYSTEMS",
+          "kind": "touch",
+          "action": "select_jump"
+        },
+        {
+          "id": "confirm_jump",
+          "label": "Confirm jump",
+          "board": "ESP32_SYSTEMS",
+          "kind": "touch",
+          "action": "confirm_jump"
+        },
+        {
+          "id": "radar_range",
+          "label": "Cycle radar range",
+          "board": "ESP32_SYSTEMS",
+          "kind": "touch",
+          "action": "radar_range"
+        }
+      ],
+      "screens": [
+        "touchscreen",
+        "flight"
+      ]
+    },
+    {
+      "number": 6,
+      "controls": [
+        {
+          "id": "P6 Button 1",
+          "label": "Button 1",
+          "board": "ESP32_3",
+          "pin": 5,
+          "kind": "button"
+        },
+        {
+          "id": "P6 Button 2",
+          "label": "Button 2",
+          "board": "ESP32_3",
+          "pin": 4,
+          "kind": "button"
+        },
+        {
+          "id": "P6 Button 3",
+          "label": "Button 3",
+          "board": "ESP32_3",
+          "pin": 16,
+          "kind": "button"
+        },
+        {
+          "id": "P6 Button 4",
+          "label": "Button 4",
+          "board": "ESP32_3",
+          "pin": 17,
+          "kind": "button"
+        },
+        {
+          "id": "P6 Light 1",
+          "label": "Light 1",
+          "board": "ESP32_3",
+          "pin": 18,
+          "kind": "lamp",
+          "effect": "station",
+          "index": 4
+        },
+        {
+          "id": "P6 Light 2",
+          "label": "Light 2",
+          "board": "ESP32_3",
+          "pin": 19,
+          "kind": "lamp",
+          "effect": "station",
+          "index": 4
+        },
+        {
+          "id": "P6 Light 3",
+          "label": "Light 3",
+          "board": "ESP32_3",
+          "pin": 23,
+          "kind": "lamp",
+          "effect": "station",
+          "index": 4
+        },
+        {
+          "id": "P6 Light 4",
+          "label": "Light 4",
+          "board": "ESP32_3",
+          "pin": 26,
+          "kind": "lamp",
+          "effect": "station",
+          "index": 4
+        },
+        {
+          "id": "P6 Red Lamp",
+          "label": "Red Lamp",
+          "board": "ESP32_3",
+          "pin": 27,
+          "kind": "lamp",
+          "effect": "launch_lamp"
+        },
+        {
+          "id": "P6 Slider",
+          "label": "Slider",
+          "board": "ESP32_3",
+          "pin": 39,
+          "kind": "analog",
+          "action": "throttle"
+        },
+        {
+          "id": "P6 Large Button",
+          "label": "Large Button",
+          "board": "ESP32_4",
+          "pin": 23,
+          "kind": "button",
+          "action": "launch"
+        }
+      ],
+      "screens": [
+        "message"
+      ]
+    }
+  ]
+}

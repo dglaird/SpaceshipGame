@@ -280,6 +280,9 @@ void ASpacePilotPawn::HandleThrottle(const FInputActionValue& Value)
 
 void ASpacePilotPawn::HandleThrottleSet(const FInputActionValue& Value)
 {
+	if (const auto* PC = Cast<APlayerController>(GetController()))
+		if (const auto* HUD = PC->GetHUD<ASpaceshipHUD>(); HUD && HUD->UsesMainTravelControls() &&
+			FPlatformTime::Seconds() - LastPanelThrottle < 2.0) return;
 	Throttle = FMath::Clamp(Value.Get<float>(), 0.0f, 1.0f);
 	ThrottleInput = 0.0f;
 }

@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "catalog_version": "0.2",
+  "game_modes": {
+    "main_travel": {
+      "name": "Main Travel",
+      "status_display_id": "panel_6_2in_screen_1",
+      "normal_state_id": "all_systems_normal",
+      "scheduler": {
+        "grace_seconds_from_flight_enabled": 15,
+        "check_interval_seconds": 10,
+        "chance_per_check": 0.5,
+        "max_concurrent_issues": 2
+      }
+    }
+  },
+  "states": [
+    {
+      "id": "all_systems_normal",
+      "family_id": "all_systems_normal",
+      "name": "All Systems Normal",
+      "kind": "baseline",
+      "active_at_start": true,
+      "severity": "normal",
+      "display_message": "All Systems Normal",
+      "required_action_text": "None",
+      "crew_requirements": "all",
+      "activation": {
+        "type": "baseline"
+      },
+      "initial_ship_updates": {
+        "dashboard": {
+          "default_indicator_state": "off"
+        }
+      },
+      "control_overrides": [],
+      "resolution": {
+        "type": "none"
+      },
+      "game_modes": "all"
+    },
+    {
+      "id": "signal_relay_reset_copilot_2_easy",
+      "family_id": "signal_relay_reset",
+      "name": "Signal Relay Reset",
+      "kind": "issue",
+      "active_at_start": false,
+      "severity": "advisory",
+      "display_message": "Signal Relay Needs Reset",
+      "required_action_text": "Press the button by the blinking light.",
+      "crew_requirements": {
+        "co_pilot": {
+          "minimum_age_years": 2,
+          "difficulty_at_minimum_age": "easy"
+        }
+      },
+      "activation": {
+        "type": "random",
+        "weight": 1,
+        "cooldown_seconds": 30
+      },
+      "concurrency": {
+        "exclusive_groups": [
+          "panel_5_relay_controls"
+        ]
+      },
+      "initial_ship_updates": {
+        "effects": [
+          {
+            "type": "indicator",
+            "target_id": "panel_5_22mm_light_1",
+            "pattern": "blink",
+            "period_seconds": 1.5,
+            "duty_cycle": 0.5
+          }
+        ]
+      },
+      "control_overrides": [
+        {
+          "control_id": "panel_5_16mm_button_1",
+          "event": "press",
+          "action_id": "reset_relay",
+          "consume_default_action": true
+        }
+      ],
+      "resolution": {
+        "type": "actions",
+        "match": "all",
+        "actions": [
+          {
+            "action_id": "reset_relay",
+            "assigned_role": "co_pilot",
+            "count": 1
+          }
+        ],
+        "timeout": {
+          "seconds": 30,
+          "outcome": "expire"
+        },
+        "success": {
+          "message": "Signal Relay Restored",
+          "message_seconds": 2
+        }
+      },
+      "game_modes": [
+        "main_travel"
+      ]
+    }
+  ]
+}

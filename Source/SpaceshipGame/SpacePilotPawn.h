@@ -25,8 +25,10 @@ public:
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 	virtual void PawnClientRestart() override;
 
+	void ApplyCockpitThrottle(float Value);
 	float GetThrottle() const { return Throttle; }
 	float GetSpeed() const { return CurrentSpeed; }
+	int32 GetFlightRange() const { return SpeedRange; }
 	void PrepareCrewFlight(float Rate, float Assist, bool bSolar);
 	void StopSolarFlight();
 	bool HasSolarFlight() const { return SolarScene != nullptr; }
@@ -35,6 +37,8 @@ public:
 	void CycleJumpTarget();
 	void ConfirmJump();
 	void AdjustSpeedRange(int32 Step);
+	FString RadarText(double RangeKm) const;
+	void WriteSolarTelemetry(FJsonObject& State) const;
 	void DrawSolarInstruments(class AHUD& HUD, class UCanvas& Canvas, bool bMap);
 
 protected:
@@ -46,7 +50,6 @@ private:
 	void UpdateCockpitPanels(float DeltaSeconds);
 	void SetSolarDestination(ESolarDestination Destination);
 	bool TickSolarControls(float DeltaSeconds);
-	void WriteSolarTelemetry(FJsonObject& State) const;
 	void DrawSunFlare(UCanvas& Canvas);
 
 	UPROPERTY(Transient)
@@ -130,6 +133,8 @@ private:
 
 	float YawInput = 0.0f;
 	float PitchInput = 0.0f;
+	double LastPanelThrottle = -100.0;
+	float PanelThrottle = 0;
 	float Throttle = 0.10f;
 	float ThrottleInput = 0.0f;
 	float CurrentSpeed = 90.0f;

@@ -8,7 +8,8 @@ fi
 
 project_dir="$(cd "$(dirname "$0")/.." && pwd)"
 engine_dir="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.8}"
-destination="$(dirname "$project_dir")/Builds/SpaceshipGame-v$1-macOS/Mac"
+builds_root="${SPACESHIP_BUILDS_ROOT:-$(dirname "$project_dir")/Builds}"
+destination="$builds_root/SpaceshipGame-v$1-macOS/Mac"
 app_name=SpaceshipGame.app
 destination_app="$destination/$app_name"
 

@@ -5,6 +5,7 @@
 #include "SpaceshipHUD.generated.h"
 
 class FJsonObject;
+class IInputProcessor;
 class SVerticalBox;
 class SWidget;
 class SWindow;
@@ -21,19 +22,39 @@ public:
 	virtual void DrawHUD() override;
 	virtual void Tick(float DeltaSeconds) override;
 
-	bool IsFlying() const { return ActiveRun.IsValid(); }
-	bool IsCoPilotLampOn() const { return bLampOn; }
+	bool IsFlying() const { return ActiveRun.IsValid() && Door >= 1.0f; }
+	bool IsCoPilotLampOn() const;
+	bool IsDesktopCockpit() const { return bDesktopCockpit; }
+	bool UsesMainTravelControls() const { return bMainTravel && IsFlying(); }
+	void CockpitRocker(int32 Index);
+	void CockpitLaunch();
+	void WriteDashboard(FJsonObject& State) const;
+	void DispatchCockpitAction(const FString& Action, const FString& Value = FString());
+	void WriteLampOutputs(FJsonObject& State) const;
+	void CycleRadarRange();
+	bool HandleDesktopCockpitKey(FKey Key);
+	void UpdateRadarSliders(int32 Coarse, int32 Fine);
+	double RadarRangeKm() const;
 	void PressCoPilotButton();
 
 private:
 	void ConfigureCockpitWindows();
+	void ConfigureDesktopCockpit();
+	void LoadCockpitControls();
+	void SetVirtualAnalog(const FString& Id, float Value);
+	void SetVirtualSwitch(const FString& Id, const FString& Action, int32 Index);
+	bool VirtualLamp(const FString& Id) const;
+	FText DesktopDisplayText(int32 Display) const;
 	void ShowMenu();
 	void ShowSelection();
+	void AddProfileGrid(bool bManage);
 	void ShowOptions();
 	void ShowParent();
 	void ShowProfileEditor(TSharedPtr<FJsonObject> Profile);
 	void ShowProfileHistory(TSharedPtr<FJsonObject> Profile);
 	void StartFlight();
+	void BeginLaunch();
+	void TickTravel(double Time);
 	void FinishFlight();
 	void ExportHistory();
 	void Heading(const FString& Title, const FString& Detail = {});
@@ -47,9 +68,29 @@ private:
 	TSharedPtr<FJsonObject> ActiveRun;
 	TArray<TSharedPtr<FJsonObject>> Crew;
 	TArray<int32> Difficulty;
+	int32 ProfileSort = 0;
 	TSharedPtr<SVerticalBox> Menu;
 	TSharedPtr<SWidget> Overlay;
-	TSharedPtr<SWindow> ConsoleWindow;
+	TSharedPtr<SWindow> ConsoleWindow, RadarWindow;
+	TSharedPtr<SWindow> DashboardWindow;
+	TSharedPtr<FJsonObject> CockpitControls, LampFrame;
+	TMap<FString, bool> VirtualSwitches;
+	TMap<FString, float> VirtualAnalog;
+	double NextVirtualFrame = 0.0;
+	TSharedPtr<IInputProcessor> DesktopInput;
+	bool bDesktopCockpit = false;
+	TSharedPtr<FJsonObject> TravelCatalog, TravelIssue;
+	FString TravelStatus;
+	bool bMainTravel = false;
+	bool bSelectingGame = false;
+	enum class ELaunchPhase { Idle, Rockers, Boot, Ready, Opening };
+	ELaunchPhase LaunchPhase = ELaunchPhase::Idle;
+	uint8 LaunchStations = 0;
+	double LaunchPhaseStarted = 0, TravelMessageUntil = 0;
+	double TravelCooldownUntil = 0;
+	int32 RadarPreset = 1;
+	float RadarFine = 0.5f;
+	int32 LastRadarCoarse = -1, LastRadarFine = -1;
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UTexture2D>> Portraits;
 	UPROPERTY(Transient)

@@ -4,8 +4,20 @@
 <label>Reactor power <output id="reactorValue">75%</output></label><input aria-label="Reactor power" id="reactor" type="range" min="0" max="100" value="75"><label>Shield strength <output id="shieldsValue">100%</output></label><input aria-label="Shield strength" id="shields" type="range" min="0" max="100" value="100"><label>Throttle <output id="throttleValue">0%</output></label><input aria-label="Throttle" id="throttle" type="range" min="0" max="100" value="0"><label><input type="checkbox" id="alarm"> Alarm active</label><label for="message">Incoming message (21 characters)</label><input id="message" type="text" maxlength="21" value="SYSTEMS ONLINE"><button id="send">Send message</button><button class="danger" id="hit">Simulate hit</button><label><input type="checkbox" id="copilot"> Co-Pilot seat occupied</label><button id="pulse">Press Co-Pilot button</button><button class="secondary" id="reset">Reset ship</button></div>
 <div class="box"><h2>Simulated joystick axes</h2><div id="axes"></div></div>
 <div class="box"><h2>22 mm status light</h2><label for="lampMode">Light control</label><select id="lampMode"><option value="copilot">Co-Pilot prompts</option><option value="throttle">Full throttle</option><option value="alarm">Follow alarm</option><option value="on">Manual on</option><option value="off">Manual off</option></select><p id="lampRequested" aria-live="polite">Requested output: OFF</p><p class="muted" id="lampFeedback">Connect Console Controls to send the output.</p><p class="muted">Green wire: GPIO26 to MOSFET PWM+. The separate 12 V adapter powers the light. A reported output confirms the ESP32 control signal, not that the physical light is illuminated.</p></div>
+<div class="box"><h2>Main Travel</h2>
+<button id="travelStart">Start with age-2 co-pilot</button>
+<div id="travelControls" hidden>
+<p id="travelState"></p><p id="travelAction"></p><div id="travelRockers"></div>
+<button id="travelLaunch">Press launch</button><button id="travelRelay">Reset relay</button>
+</div></div>
 <div class="box"><h2>Named USB controllers</h2><p class="muted" id="usbNote"></p><div id="links"></div><p class="muted">Names are saved on this computer. Firmware role and hardware ID identify each board even if its USB port changes. Connect one at a time initially if their port descriptions look identical.</p></div></section>
-<section><div class="box"><h2>Ship systems touchscreen</h2><div class="screen"><canvas id="systems" width="480" height="320" aria-label="Ship systems touchscreen preview"></canvas><button class="action" id="screenAction" aria-label="Acknowledge alarm"></button><button class="nav" style="left:0" data-page="overview" aria-label="Overview page"></button><button class="nav" style="left:25%" data-page="engineering" aria-label="Engineering page"></button><button class="nav" style="left:50%" data-page="comms" aria-label="Communications page"></button><button class="nav" style="left:75%" data-page="diagnostics" aria-label="Diagnostics page"></button></div><p class="muted">Click the tabs and acknowledgment button to try the physical screen interface. Diagnostics shows the board identity when connected.</p></div><div class="box"><h2>1.3-inch OLED preview</h2><pre class="oled" id="oled"></pre><p class="muted">GPIO25 button randomizes reactor, shields and throttle.</p></div><details class="box"><summary>Outgoing USB messages</summary><pre id="messages"></pre></details></section></div></main>
+<section><div class="box"><h2>Ship systems touchscreen</h2><div class="screen"><canvas id="systems" width="480" height="320" aria-label="Ship systems touchscreen preview"></canvas><button class="action" id="screenAction" aria-label="Acknowledge alarm"></button><button class="nav" style="left:0" data-page="overview" aria-label="Overview page"></button><button class="nav" style="left:25%" data-page="engineering" aria-label="Engineering page"></button><button class="nav" style="left:50%" data-page="comms" aria-label="Communications page"></button><button class="nav" style="left:75%" data-page="diagnostics" aria-label="Diagnostics page"></button></div><p class="muted">Click the tabs and acknowledgment button to try the physical screen interface. Diagnostics shows the board identity when connected.</p></div><div class="box"><h2>1.3-inch OLED preview</h2><pre class="oled" id="oled"></pre><p class="muted">Panel 5 Button 1 answers an active Co-Pilot light prompt.</p></div><div class="box">
+<h2>Radar preview</h2>
+<label for="radarPreviewRange">Preview scale</label><select id="radarPreviewRange">
+<option value="2500">Local</option><option value="400000">Planetary</option>
+<option value="1600000000">Solar System</option></select>
+<canvas id="radarPreview" width="480" height="320" style="width:100%;margin-top:12px" aria-label="Example solar navigation radar"></canvas>
+</div><details class="box"><summary>Outgoing USB messages</summary><pre id="messages"></pre></details></section></div></main>
 <script>
 const $=id=>document.getElementById(id);let current=null,busy=false,editing=new Set(),testUntil=0;
 async function post(path,body){try{const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json();if(!r.ok)throw Error(j.error);$('error').textContent='';await poll()}catch(e){$('error').textContent=e.message}}
@@ -27,7 +39,8 @@ for(const [key,label] of Object.entries(axes)){
 }
 $('lampMode').onchange=()=>post('/state',{lamp_mode:$('lampMode').value});
 function updateLamp(data){$('lampMode').value=data.lamp.mode;$('lampRequested').textContent='Requested output: '+(data.lamp.requested_on?'ON':'OFF');$('lampFeedback').textContent=!data.lamp.board_connected?'Console Controls not connected. Physical output is unconfirmed.':!data.lamp.supported?'Upload the updated lamp sketch to enable manual control and output feedback.':data.lamp.reported_on===null?'Waiting for the ESP32 to acknowledge the lamp output.':'ESP32 reports output '+(data.lamp.reported_on?'ON':'OFF')+'.';}
-for(const role of ['oled','systems']){const div=document.createElement('div');div.className='controller';div.innerHTML=`<label for="${role}Name">${role==='oled'?'Button and OLED controller':'3.5-inch touchscreen controller'}</label><div class="name-row"><input id="${role}Name" type="text" maxlength="40"><button id="${role}Rename">Save name</button></div><label for="${role}Port">USB serial port</label><select id="${role}Port"><option value="">Select USB port</option></select><button id="${role}Connect">Connect</button><button id="${role}Disconnect" class="secondary">Disconnect</button><p class="muted" id="${role}Status"></p><p class="muted identity" id="${role}Identity"></p>`;$('links').append(div);$(role+'Rename').onclick=()=>post('/rename',{role,name:$(role+'Name').value});$(role+'Connect').onclick=()=>{const port=$(role+'Port').value;if(!port){$('error').textContent='Choose a USB port first';return}post('/connect',{role,port})};$(role+'Disconnect').onclick=()=>post('/connect',{role,port:''})}
+const controllerLabels={panel1:'ESP32_1 · Panel 1 and Panel 6 OLED',oled:'ESP32_2 · Panels 3 and 5',panel3:'ESP32_3 · Panels 4 and 6',panel4:'ESP32_4 · Panels 5 and 6',systems:'ESP32_SYSTEMS · 3.5-inch touchscreen'};
+for(const role of Object.keys(controllerLabels)){const div=document.createElement('div');div.className='controller';div.innerHTML=`<label for="${role}Name">${controllerLabels[role]}</label><div class="name-row"><input id="${role}Name" type="text" maxlength="40"><button id="${role}Rename">Save name</button></div><label for="${role}Port">USB serial port</label><select id="${role}Port"><option value="">Select USB port</option></select><button id="${role}Connect">Connect</button><button id="${role}Disconnect" class="secondary">Disconnect</button><p class="muted" id="${role}Status"></p><p class="muted identity" id="${role}Identity"></p><pre class="muted" id="${role}Bench"></pre>`;$('links').append(div);$(role+'Rename').onclick=()=>post('/rename',{role,name:$(role+'Name').value});$(role+'Connect').onclick=()=>{const port=$(role+'Port').value;if(!port){$('error').textContent='Choose a USB port first';return}post('/connect',{role,port})};$(role+'Disconnect').onclick=()=>post('/connect',{role,port:''})}
 for(const b of document.querySelectorAll('[data-page]'))b.onclick=()=>post('/state',{page:b.dataset.page});
 $('screenAction').onclick=()=>{if(!current)return;const p=current.ship.panel_page;if(p==='overview')post('/state',{action:'ack_alarm'});else if(p==='comms')post('/state',{action:'ack_message'});else if(p==='diagnostics'){testUntil=Date.now()+2000;draw(current.ship)}};
 function draw(s){const x=$('systems').getContext('2d'),p=s.panel_page;x.fillStyle='#08141e';x.fillRect(0,0,480,320);function text(t,a,b,size=16,color='#edf5fb'){x.fillStyle=color;x.font=`${size}px monospace`;x.fillText(t,a,b)}function bar(title,value,a){text(title,a,76,15,'#a9bfce');text(value+'%',a,120,34,'#6de1d7');x.fillStyle='#253b4b';x.fillRect(a,138,132,10);x.fillStyle='#6de1d7';x.fillRect(a,138,132*value/100,10)}function action(t){x.fillStyle='#254b62';x.fillRect(20,228,440,40);text(t,34,254,17)}
@@ -37,6 +50,64 @@ else if(p==='engineering'){text('ENGINEERING',16,72,19);Object.entries(axes).for
 else if(p==='comms'){text('COMMUNICATIONS',16,72,19);text('INCOMING MESSAGE',16,111,14,'#a9bfce');text(s.message,16,153,20);text(s.comms_acknowledged?'MESSAGE ACKNOWLEDGED':'AWAITING ACKNOWLEDGMENT',16,194,14,'#a9bfce');action('ACKNOWLEDGE MESSAGE');$('screenAction').setAttribute('aria-label','Acknowledge message')}
 else{const link=current.links.systems;text('DIAGNOSTICS',16,72,19);text(link.board?'USB LINK: CONNECTED':'COMPUTER PREVIEW',16,107);text('ID: '+(link.hardware_id||'Shown after firmware connects'),16,139,14);text('TOUCH: '+(link.touch_mode||'Detected on physical board'),16,169,14);text('ACKS: '+link.acknowledgments,16,199,14);action('TEST PREVIEW COLORS');$('screenAction').setAttribute('aria-label','Test preview colors');if(Date.now()<testUntil){for(let i=0;i<3;i++){x.fillStyle=['#ef5350','#66bb6a','#42a5f5'][i];x.fillRect(20+i*146,85,146,118)}}}
 for(const [i,page] of ['overview','engineering','comms','diagnostics'].entries()){x.fillStyle=p===page?'#2e6179':'#162c3b';x.fillRect(i*120,280,119,40);text(['OVERVIEW','ENGINEER','COMMS','DIAG'][i],i*120+10,305,14)}}
-async function poll(){if(busy)return;busy=true;try{const r=await fetch('/api');if(!r.ok)throw Error('Simulator unavailable');const data=await r.json();current=data;updateLamp(data);$('copilot').checked=data.ship.copilot;for(const key of Object.keys(axes))if(!editing.has(key)){$(key).value=data.ship[key];$(key).previousElementSibling.textContent=data.ship[key]+'%'}for(const key of ['reactor','shields','throttle'])if(!editing.has(key)){$(key).value=data.ship[key];$(key+'Value').textContent=data.ship[key]+'%'}if(document.activeElement!==$('message'))$('message').value=data.ship.message;$('alarm').checked=data.ship.alarm;$('oled').textContent=data.messages.oled.lines.join('\n');$('messages').textContent=JSON.stringify(data.messages,null,2);$('usbNote').textContent=data.usb_available?'Both boards can share one USB hub. Close Arduino Serial Monitor before connecting.':'Preview works. Install pyserial for USB communication.';for(const role of ['oled','systems']){if(document.activeElement!==$(role+'Name'))$(role+'Name').value=data.names[role];const sel=$(role+'Port'),chosen=sel.value,signature=JSON.stringify(data.ports);if(sel.dataset.ports!==signature){sel.replaceChildren(new Option('Select USB port',''),...data.ports.map(p=>new Option(p.device+' — '+p.description+(p.serial_number?' · '+p.serial_number:''),p.device)));sel.value=chosen;sel.dataset.ports=signature}const link=data.links[role];$(role+'Status').textContent=link.status+' · ACKs '+link.acknowledgments;$(role+'Identity').textContent=link.board?`Firmware: ${link.firmware_name} · Role: ${link.board} · Hardware ID: ${link.hardware_id||'Upload named firmware to show ID'}`:'Identity will appear after matching firmware replies.'}draw(data.ship)}catch(e){$('error').textContent='Cannot reach Python. Check that simulator.py is running, then refresh this page.'}finally{busy=false}}
+$('travelStart').onclick=()=>post('/travel',{action:'start',copilot:true});
+$('travelLaunch').onclick=()=>post('/travel',{action:'launch'});
+$('travelRelay').onclick=()=>post('/travel',{action:'relay'});
+for(let i=0;i<5;i++){
+  const button=document.createElement('button');
+  button.textContent='Rocker '+(i+1);
+  button.onclick=()=>post('/travel',{action:'rocker',index:i});
+  $('travelRockers').append(button);
+}
+function renderRadar(range){
+  range = range || Number($('radarPreviewRange').value);
+  const ctx = $('radarPreview').getContext('2d');
+  ctx.fillStyle = '#08141e'; ctx.fillRect(0,0,480,320);
+  ctx.strokeStyle = '#315870'; ctx.lineWidth = 1;
+  for(const radius of [60,120]){
+    ctx.beginPath(); ctx.arc(240,156,radius,0,Math.PI*2); ctx.stroke();
+  }
+  ctx.beginPath(); ctx.moveTo(120,156); ctx.lineTo(360,156);
+  ctx.moveTo(240,36); ctx.lineTo(240,276); ctx.stroke();
+  ctx.fillStyle = '#6de1d7'; ctx.font = '15px monospace';
+  ctx.fillText('RADAR  ·  '+Math.round(range).toLocaleString()+' km',16,22);
+  ctx.fillText('EARTH APPROACH  ·  SIMULATED POSITION',16,302);
+  const objects = [
+    ['Earth',-19000,9000], ['Moon',285000,215000],
+    ['Sun',-130000000,-70000000], ['Saturn',1050000000,620000000]
+  ];
+  for(const [name,x,y] of objects){
+    if(Math.hypot(x,y)>range)continue;
+    const px=240+x/range*120,py=156-y/range*120;
+    ctx.fillStyle='#efba72'; ctx.fillRect(px-2,py-2,5,5);
+    ctx.fillText(name,px+7,py-6);
+  }
+  ctx.fillStyle='#e0f9ff';
+  ctx.beginPath(); ctx.moveTo(240,147); ctx.lineTo(234,163);
+  ctx.lineTo(240,160); ctx.lineTo(246,163); ctx.closePath(); ctx.fill();
+}
+$('radarPreviewRange').onchange=()=>renderRadar(current?.ship.radar_range_km);
+function renderTravel(travel){
+  $('travelControls').hidden=!travel;
+  if(!travel)return;
+  $('travelState').textContent=travel.message;
+  $('travelAction').textContent=travel.action;
+  $('travelLaunch').disabled=travel.phase!=='ready';
+  $('travelRelay').disabled=!travel.action;
+  Array.from($('travelRockers').children).forEach((button,i)=>{
+    button.disabled=travel.phase!=='rockers'||!!(travel.stations&(1<<i));
+  });
+}
+function renderBench(role, bench) {
+  const el = $(role + 'Bench');
+  if (!bench) { el.textContent = ''; return; }
+  const lines = [];
+  if (role !== 'panel4') lines.push('OLED I²C: ' + (bench.screen ? 'responded' : 'no response'));
+  for (const [label, on] of Object.entries(bench.inputs || {})) lines.push(label + ' — ' + (on ? 'ON' : 'OFF') + ' · activations ' + (bench.presses?.[label] ?? 0));
+  for (const [label, on] of Object.entries(bench.outputs || {})) lines.push(label + ' output — ' + (on ? 'ON' : 'OFF'));
+  for (const [label, raw] of Object.entries(bench.analog || {})) lines.push(label + ' — ' + raw + ' / 4095');
+  el.textContent = lines.join('\n');
+}
+async function poll(){if(busy)return;busy=true;try{const r=await fetch('/api');if(!r.ok)throw Error('Simulator unavailable');const data=await r.json();current=data;updateLamp(data);renderTravel(data.ship.travel);renderRadar(data.ship.radar_range_km);$('copilot').checked=data.ship.copilot;for(const key of Object.keys(axes))if(!editing.has(key)){$(key).value=data.ship[key];$(key).previousElementSibling.textContent=data.ship[key]+'%'}for(const key of ['reactor','shields','throttle'])if(!editing.has(key)){$(key).value=data.ship[key];$(key+'Value').textContent=data.ship[key]+'%'}if(document.activeElement!==$('message'))$('message').value=data.ship.message;$('alarm').checked=data.ship.alarm;$('oled').textContent=data.messages.oled.lines.join('\n');$('messages').textContent=JSON.stringify(data.messages,null,2);$('usbNote').textContent=data.usb_available?'Boards can share a powered USB data hub. Close Arduino Serial Monitor before connecting.':'Preview works. Install pyserial for USB communication.';for(const role of Object.keys(controllerLabels)){if(document.activeElement!==$(role+'Name'))$(role+'Name').value=data.names[role];const sel=$(role+'Port'),chosen=sel.value,signature=JSON.stringify(data.ports);if(sel.dataset.ports!==signature){sel.replaceChildren(new Option('Select USB port',''),...data.ports.map(p=>new Option(p.device+' — '+p.description+(p.serial_number?' · '+p.serial_number:''),p.device)));sel.value=chosen;sel.dataset.ports=signature}const link=data.links[role];$(role+'Status').textContent=link.status+' · ACKs '+link.acknowledgments;$(role+'Identity').textContent=link.board?`Firmware: ${link.firmware_name} · Role: ${link.board} · Hardware ID: ${link.hardware_id||'Upload named firmware to show ID'}`:'Identity will appear after matching firmware replies.';renderBench(role,link.bench)}draw(data.ship)}catch(e){$('error').textContent='Cannot reach Python. Check that simulator.py is running, then refresh this page.'}finally{busy=false}}
 poll();setInterval(poll,500);
 </script></html>

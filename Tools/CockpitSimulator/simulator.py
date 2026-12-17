@@ -10,21 +10,56 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).parent
+COCKPIT_PATH = ROOT.parent.parent / 'Content' / 'Cockpit'
+CATALOG_PATH = COCKPIT_PATH / 'ShipStates.json'
+COCKPIT_CONTROLS = json.loads((COCKPIT_PATH / 'Controls.json').read_text())
 OLED_ID = 'panel_5_1in_screen_1'
 BUTTON_ID = 'panel_5_16mm_button_1'
 LAMP_ID = 'panel_5_22mm_light_1'
-BOARD_IDS = {'oled': 'ESP32_2', 'systems': 'ESP32_SYSTEMS'}
-DEFAULT_NAMES = {'oled': 'Console Controls', 'systems': 'Ship Systems Touchscreen'}
+BOARD_IDS = {'panel1': 'ESP32_1', 'oled': 'ESP32_2', 'panel3': 'ESP32_3',
+             'panel4': 'ESP32_4', 'systems': 'ESP32_SYSTEMS'}
+DEFAULT_NAMES = {'panel1': 'Panel 1 and 2.4-inch OLED', 'oled': 'Console Controls',
+                 'panel3': 'Panels 4 and 6 Controls', 'panel4': 'Panels 5 and 6 Buttons',
+                 'systems': 'Ship Systems Touchscreen'}
+BENCH_ACTIONS = {'P5 Button 2': 'ack_alarm', 'P5 Button 3': 'ack_message',
+                 'P6 Large Button': 'hit'}
 PAGES = ('overview', 'engineering', 'comms', 'diagnostics')
+
+
+def lamp_frame(dashboard, elapsed):
+    result, board_index = {}, {}
+    for panel in COCKPIT_CONTROLS['panels']:
+        for control in panel['controls']:
+            if control['kind'] != 'lamp':
+                continue
+            board = control['board']
+            index = board_index.get(board, 0)
+            board_index[board] = index + 1
+            effect = control['effect']
+            if effect == 'launch_indicator':
+                on = dashboard['panel1'][control['index']]
+            elif effect == 'launch_lamp':
+                on = dashboard['red_lamp']
+            elif dashboard['booting']:
+                on = (elapsed + index * .11) % .7 < .32
+            elif effect == 'relay':
+                on = dashboard['relay_lamp']
+            else:
+                on = not dashboard['dashboard'] and bool(dashboard['stations'] & (1 << control['index']))
+            result[control['id']] = on
+    return result
 
 
 class Ship:
     def __init__(self):
         self.lock = threading.RLock()
+        self.catalog = json.loads(CATALOG_PATH.read_text())
         self.reset()
 
     def reset(self):
         with self.lock:
+            self.travel = None
+            self.radar_sliders = None
             self.values = dict(reactor=75, shields=100, throttle=0,
                                stick_x=0, stick_y=0, stick_twist=0, stick_slider=0,
                                alarm=False, message='SYSTEMS ONLINE', button_presses=0,
@@ -101,14 +136,100 @@ class Ship:
                 raise ValueError('Unknown action')
             self.values = draft
 
+    def set_radar_sliders(self, coarse, fine):
+        with self.lock:
+            self.radar_sliders = None if coarse is None else (coarse, fine)
+
+    def start_travel(self, copilot):
+        if not isinstance(copilot, bool):
+            raise ValueError('Co-pilot seat must be true or false')
+        with self.lock:
+            self.travel = dict(phase='rockers', entered=time.monotonic(), stations=0,
+                               copilot=copilot, message='Initiate Launch Sequence',
+                               action='', issue=None, cooldown=0, next_check=0, restored_until=0)
+
+    def travel_input(self, role, control):
+        with self.lock:
+            t = self.travel
+            if not t:
+                return False
+            now = time.monotonic()
+            if role == 'panel1' and t['phase'] == 'rockers':
+                index = int(control)
+                if not 0 <= index < 5:
+                    raise ValueError('Choose a rocker from 1 to 5')
+                t['stations'] |= 1 << index
+                if t['stations'] == 31:
+                    t.update(phase='boot', entered=now, message='Booting Up')
+            elif role == 'panel4' and control == 'launch' and t['phase'] == 'ready':
+                settings = self.catalog['game_modes']['main_travel']['scheduler']
+                t.update(phase='flight', message='All Systems Normal',
+                         next_check=now + settings['grace_seconds_from_flight_enabled'])
+            elif role == 'oled' and control == 'relay' and t['issue']:
+                issue = t['issue']
+                success = issue['resolution']['success']
+                t.update(issue=None, message=success['message'], action='',
+                         restored_until=now + success['message_seconds'],
+                         cooldown=now + issue['activation']['cooldown_seconds'])
+            return True
+
+    def travel_snapshot(self):
+        t = self.travel
+        if not t:
+            return None
+        now = time.monotonic()
+        if t['phase'] == 'boot' and now - t['entered'] >= 2:
+            t.update(phase='ready', entered=now, message='Launch')
+        if t['phase'] == 'flight':
+            issue = t['issue']
+            if issue and now >= t['deadline']:
+                t.update(issue=None, message='All Systems Normal', action='',
+                         cooldown=now + issue['activation']['cooldown_seconds'])
+            if now >= t['restored_until'] and not t['issue']:
+                t['message'] = 'All Systems Normal'
+            settings = self.catalog['game_modes']['main_travel']['scheduler']
+            if t['copilot'] and not t['issue'] and now >= max(t['next_check'], t['cooldown'], t['restored_until']):
+                t['next_check'] = now + settings['check_interval_seconds']
+                if random.random() < settings['chance_per_check']:
+                    issue = next((s for s in self.catalog['states'] if s['id'] == 'signal_relay_reset_copilot_2_easy'
+                                  and 'main_travel' in s['game_modes']), None)
+                    if issue:
+                        requirement = issue['crew_requirements']['co_pilot']
+                        if requirement['minimum_age_years'] <= 2 and requirement['difficulty_at_minimum_age'] == 'easy':
+                            t.update(issue=issue, message=issue['display_message'], action=issue['required_action_text'],
+                                     deadline=now + issue['resolution']['timeout']['seconds'])
+        elapsed = now - t['entered']
+        if t['phase'] == 'rockers':
+            p1 = [bool(t['stations'] & (1 << i)) or
+                  (elapsed >= i * .5 and (elapsed - i * .5) % 1.5 < .75) for i in range(5)]
+        else:
+            p1 = [t['phase'] == 'boot' and (elapsed + i * .12) % .7 < .35 for i in range(5)]
+        lamp = False
+        if t['issue']:
+            effect = t['issue']['initial_ship_updates']['effects'][0]
+            period = effect['period_seconds']
+            lamp = now % period < period * effect['duty_cycle']
+        dashboard = dict(v=1, type='dashboard', phase=t['phase'], stations=t['stations'], panel1=p1,
+                    dashboard=t['phase'] in ('boot', 'ready', 'flight'), booting=t['phase'] == 'boot',
+                    hull=100, shields=self.values['shields'], message=t['message'],
+                    action=t['action'], red_lamp=t['phase'] == 'ready' and elapsed % 1 < .5, relay_lamp=lamp)
+        dashboard['lamp_outputs'] = lamp_frame(dashboard, elapsed)
+        return dashboard
+
     def snapshot(self):
         with self.lock:
-            if (self.values['copilot'] and self.values['lamp_mode'] == 'copilot'
+            if (not self.travel and self.values['copilot'] and self.values['lamp_mode'] == 'copilot'
                     and not self.values['copilot_lamp'] and time.monotonic() >= self.values['prompt_due']):
                 self.values['copilot_lamp'] = True
                 self.values['prompts'] += 1
                 self.values['last_event'] = 'Co-Pilot light is on'
             state = {k: v for k, v in self.values.items() if k != 'prompt_due'}
+            travel = self.travel_snapshot()
+            if self.radar_sliders is not None:
+                coarse, fine = self.radar_sliders
+                state['radar_range_km'] = (2500, 400000, 1600000000)[coarse * 3 // 4096] * (0.5 + fine / 4095)
+            if travel:
+                state.update(travel=travel, message=travel['message'])
             return dict(state, speed=state['throttle'] * 9)
 
 
@@ -117,9 +238,25 @@ def handle_button_message(ship, role, msg):
     if (role == 'oled' and msg.get('v') == 1 and msg.get('type') == 'input'
             and msg.get('board') == 'ESP32_2' and msg.get('id') == BUTTON_ID
             and msg.get('event') == 'press'):
-        ship.update(dict(action='copilot_press'))
+        if not ship.travel_input('oled', 'relay'):
+            ship.update(dict(action='copilot_press'))
         return True
     return False
+
+
+def bench_report(role, msg):
+    if role == 'systems' or msg.get('board') != BOARD_IDS[role]:
+        return None
+    return dict(
+        screen=msg.get('screen') is True,
+        **{
+            group: {key: value for key, value in msg.get(group, {}).items()
+                    if type(value) is kind and (kind is bool or 0 <= value <= limit)}
+            for group, kind, limit in (('inputs', bool, 0), ('outputs', bool, 0),
+                                       ('analog', int, 4095), ('presses', int, 2**32 - 1))
+            if isinstance(msg.get(group, {}), dict)
+        },
+    )
 
 
 def handle_touch_message(ship, role, msg):
@@ -136,6 +273,8 @@ def handle_touch_message(ship, role, msg):
 
 
 def lamp_output(state):
+    if 'travel' in state:
+        return state['travel']['relay_lamp']
     mode = state.get('lamp_mode', 'alarm')
     return (mode == 'on' or (mode == 'alarm' and bool(state['alarm']))
             or (mode == 'throttle' and state['throttle'] == 100)
@@ -145,11 +284,20 @@ def lamp_output(state):
 def messages(state):
     lines = [f"THROTTLE {state['throttle']}%", f"SPEED {state['speed']} cm/s"]
     flight_fields = dict(throttle=state['throttle'], speed=state['speed'])
-    return {
+    result = {
         'oled': dict(v=1, type='display', id=OLED_ID, lines=lines, alarm=bool(state['alarm']),
                      lamp=dict(id=LAMP_ID, on=lamp_output(state)), **flight_fields),
         'systems': dict(v=1, type='state', id='panel_5_3in_screen_1', state=state),
     }
+    dashboard = state.get('travel', dict(v=1, type='dashboard', dashboard=False))
+    for role in ('panel1', 'panel3', 'panel4'):
+        result[role] = dashboard
+    if 'travel' in state:
+        result['oled'].update(dashboard=dashboard['dashboard'], stations=dashboard['stations'], booting=dashboard['booting'],
+                             lamp_outputs=dashboard['lamp_outputs'])
+        result['systems']['state'] = {key: value for key, value in state.items() if key != 'travel'}
+        result['systems']['state']['dashboard'] = dashboard['dashboard'] or bool(dashboard['stations'] & 2)
+    return result
 
 
 class LineReader:
@@ -188,7 +336,7 @@ class SerialLink:
         self.thread = None
         self.status = dict(port='', status='Not connected', board='', acknowledgments=0,
                            firmware_name='', hardware_id='', firmware='', touch_mode='')
-        self.status.update(lamp_supported=False, lamp_report=None)
+        self.status.update(lamp_supported=False, lamp_report=None, bench=None)
 
     def report(self, **updates):
         with self.lock:
@@ -201,7 +349,9 @@ class SerialLink:
             if self.thread.is_alive():
                 raise ValueError('Previous connection is still closing; try again')
         self.thread = None
-        self.report(port='', status='Not connected', board='', lamp_supported=False, lamp_report=None)
+        if self.role == 'oled':
+            self.ship.set_radar_sliders(None, None)
+        self.report(port='', status='Not connected', board='', lamp_supported=False, lamp_report=None, bench=None)
 
     def connect(self, port):
         self.disconnect()
@@ -211,7 +361,7 @@ class SerialLink:
             raise ValueError('Install pyserial using the README instructions first') from exc
         self.stop = threading.Event()
         self.report(port=port, status='Opening USB port', board='', acknowledgments=0,
-                    lamp_supported=False, lamp_report=None)
+                    lamp_supported=False, lamp_report=None, bench=None)
         self.thread = threading.Thread(target=self.run, args=(port,), daemon=True)
         self.thread.start()
 
@@ -220,6 +370,7 @@ class SerialLink:
             import serial
             with serial.Serial(port, 115200, timeout=0.05, write_timeout=0.5) as device:
                 # Some ESP32 boards reset when a serial port opens. Retry hello requests.
+                prior_inputs = {}
                 reader, verified, last_seen, next_send = LineReader(), False, 0.0, 0.0
                 started = time.monotonic()
                 while not self.stop.is_set():
@@ -237,6 +388,31 @@ class SerialLink:
                                         firmware=str(msg.get('fw', ''))[:40],
                                         touch_mode=str(msg.get('touch', ''))[:32],
                                         lamp_supported='lamp' in msg.get('caps', []))
+                        elif verified and msg.get('board', self.expected) != self.expected:
+                            continue
+                        elif verified and msg.get('type') == 'bench':
+                            bench = bench_report(self.role, msg)
+                            if bench is not None:
+                                last_seen = now
+                                self.report(bench=bench, status='Receiving live panel data')
+                                analog = bench.get('analog', {})
+                                if self.role == 'oled' and 'P5 Slider 1' in analog and 'P5 Slider 2' in analog:
+                                    self.ship.set_radar_sliders(analog['P5 Slider 1'], analog['P5 Slider 2'])
+                                if self.role == 'panel1':
+                                    for index in range(5):
+                                        key = f'P1 Rocker {index + 1}'
+                                        value = bench.get('inputs', {}).get(key)
+                                        if value is not None and key in prior_inputs and value != prior_inputs[key]:
+                                            self.ship.travel_input('panel1', index)
+                                        if value is not None:
+                                            prior_inputs[key] = value
+                        elif verified and self.role == 'panel4' and msg.get('type') == 'bench_press':
+                            control = msg.get('control')
+                            if isinstance(control, str) and control in BENCH_ACTIONS:
+                                if control != 'P6 Large Button' or not self.ship.travel_input('panel4', 'launch'):
+                                    self.ship.update(dict(action=BENCH_ACTIONS[control]))
+                                last_seen = now
+                                next_send = 0.0
                         elif verified and msg.get('type') == 'ack':
                             last_seen = now
                             with self.lock:
@@ -259,11 +435,12 @@ class SerialLink:
                     if not verified and now - started > 12:
                         raise ValueError('USB opened, but no matching simulator firmware replied')
                     if now >= next_send:
-                        msg = messages(self.ship.snapshot())[self.role] if verified else dict(v=1, type='hello')
-                        device.write((json.dumps(msg, separators=(',', ':')) + '\n').encode('ascii'))
+                        msg = messages(self.ship.snapshot()).get(self.role) if verified else dict(v=1, type='hello')
+                        if msg is not None:
+                            device.write((json.dumps(msg, separators=(',', ':')) + '\n').encode('ascii'))
                         next_send = now + 0.5
         except Exception as exc:
-            self.report(status=str(exc), board='', lamp_supported=False, lamp_report=None)
+            self.report(status=str(exc), board='', lamp_supported=False, lamp_report=None, bench=None)
 
 
 class Simulator:
@@ -354,6 +531,18 @@ def handler_for(app):
                     raise ValueError('Expected an object')
                 if self.path == '/state':
                     app.ship.update(body)
+                elif self.path == '/travel':
+                    action = body.get('action')
+                    if action == 'start':
+                        app.ship.start_travel(body.get('copilot', True))
+                    elif action == 'rocker':
+                        app.ship.travel_input('panel1', body.get('index'))
+                    elif action == 'launch':
+                        app.ship.travel_input('panel4', 'launch')
+                    elif action == 'relay':
+                        app.ship.travel_input('oled', 'relay')
+                    else:
+                        raise ValueError('Unknown Main Travel action')
                 elif self.path == '/rename':
                     app.rename(body.get('role'), body.get('name'))
                 elif self.path == '/connect':

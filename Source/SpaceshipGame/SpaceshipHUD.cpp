@@ -7,6 +7,7 @@
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Application/IInputProcessor.h"
 #include "GameFramework/PlayerController.h"
 #include "GenericPlatform/GenericApplication.h"
 #include "HAL/FileManager.h"
@@ -16,6 +17,7 @@
 #include "Misc/Parse.h"
 #include "Styling/CoreStyle.h"
 #include "Misc/Paths.h"
+#include "Misc/FileHelper.h"
 #include "Misc/SecureHash.h"
 #include "Serialization/JsonSerializer.h"
 #include "SQLiteDatabase.h"
@@ -25,6 +27,9 @@
 #include "Engine/Texture2D.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SComboBox.h"
+#include "Widgets/Layout/SUniformGridPanel.h"
+#include "Widgets/Layout/SScaleBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBorder.h"
@@ -180,7 +185,14 @@ void ASpaceshipHUD::BeginPlay()
 	Storage = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPlatformProcess::UserSettingsDir(), TEXT("SpaceshipGameCrew")));
 	bStorageReady = Load();
 	if (!bStorageReady) Status = TEXT("Unable to open crew database: ") + Storage;
-	bPendingCockpit = FParse::Param(FCommandLine::Get(), TEXT("CockpitTV")) && GetWorld()->WorldType == EWorldType::Game;
+	LoadCockpitControls();
+	const bool bPhysicalRequested = FParse::Param(FCommandLine::Get(), TEXT("CockpitTV")) ||
+		FParse::Param(FCommandLine::Get(), TEXT("PhysicalCockpit"));
+	bPendingCockpit = GetWorld()->WorldType == EWorldType::Game && FSlateApplication::IsInitialized() && FApp::CanEverRender();
+	FDisplayMetrics Metrics;
+	if (bPendingCockpit) FDisplayMetrics::RebuildDisplayMetrics(Metrics);
+	bDesktopCockpit = FParse::Param(FCommandLine::Get(), TEXT("DesktopCockpit")) ||
+		(!bPhysicalRequested && Metrics.MonitorInfo.Num() < 3);
 	if (!bPendingCockpit) ShowMenu();
 }
 
@@ -203,7 +215,7 @@ void ASpaceshipHUD::ConfigureCockpitWindows()
 		return A.DisplayRect.Left == B.DisplayRect.Left
 			? A.DisplayRect.Top < B.DisplayRect.Top : A.DisplayRect.Left < B.DisplayRect.Left;
 	});
-	int32 DisplayNumber = 1;
+	int32 DisplayNumber = External.Num() >= 2 ? 2 : 1;
 	FParse::Value(FCommandLine::Get(), TEXT("CockpitDisplay="), DisplayNumber);
 	for (int32 Index = 0; Index < External.Num(); ++Index)
 	{
@@ -214,7 +226,7 @@ void ASpaceshipHUD::ConfigureCockpitWindows()
 	if (Primary && External.IsValidIndex(DisplayNumber - 1) && ViewportWindow)
 	{
 		const FMonitorInfo& TV = *External[DisplayNumber - 1];
-		const FPlatformRect& Rect = TV.WorkArea;
+		const FPlatformRect& Rect = TV.DisplayRect;
 #if PLATFORM_MAC
 		// Mac display metrics store width and height in Right and Bottom.
 		const FVector2D Size(Rect.Right, Rect.Bottom);
@@ -224,6 +236,7 @@ void ASpaceshipHUD::ConfigureCockpitWindows()
 		const FVector2D Position(Rect.Left, Rect.Top);
 		ViewportWindow->SetWindowMode(EWindowMode::Windowed);
 		ViewportWindow->ReshapeWindow(Position, Size);
+		ViewportWindow->SetWindowMode(EWindowMode::WindowedFullscreen);
 		const FPlatformRect& Main = Primary->WorkArea;
 		ConsoleWindow = SNew(SWindow).Title(Txt(TEXT("Spaceship crew console")))
 			.AutoCenter(EAutoCenter::None).ScreenPosition(FVector2D(Main.Left + 30, Main.Top + 30))
@@ -235,6 +248,38 @@ void ASpaceshipHUD::ConfigureCockpitWindows()
 	{
 		UE_LOG(LogTemp, Warning, TEXT("CockpitDisplay=%d is unavailable; using a single game window."), DisplayNumber);
 	}
+	int32 RadarDisplay = 1;
+	FParse::Value(FCommandLine::Get(), TEXT("RadarDisplay="), RadarDisplay);
+	if (External.IsValidIndex(RadarDisplay - 1) && RadarDisplay != DisplayNumber)
+	{
+		const auto& Rect = External[RadarDisplay - 1]->DisplayRect;
+#if PLATFORM_MAC
+		const FVector2D Size(Rect.Right, Rect.Bottom);
+#else
+		const FVector2D Size(Rect.Right - Rect.Left, Rect.Bottom - Rect.Top);
+#endif
+		RadarWindow = SNew(SWindow).Title(Txt(TEXT("Radar"))).AutoCenter(EAutoCenter::None)
+			.ScreenPosition(FVector2D(Rect.Left, Rect.Top)).ClientSize(Size)
+			.CreateTitleBar(false).UseOSWindowBorder(false).SizingRule(ESizingRule::FixedSize)
+			.FocusWhenFirstShown(false).SupportsMaximize(false).SupportsMinimize(false)
+			[
+				SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+				.BorderBackgroundColor(FLinearColor(0.003f, 0.012f, 0.018f)).HAlign(HAlign_Center).VAlign(VAlign_Center)
+				[
+					SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle(TEXT("Mono"), 14)).ColorAndOpacity(Ice)
+					.Text_Lambda([this]
+					{
+						if (!IsFlying() && !(LaunchStations & 2)) return FText::GetEmpty();
+						const auto* PC = GetOwningPlayerController();
+						const auto* Ship = PC ? Cast<ASpacePilotPawn>(PC->GetPawn()) : nullptr;
+						return Ship ? Txt(Ship->RadarText(RadarRangeKm())) : FText::GetEmpty();
+					})
+				]
+			];
+		FSlateApplication::Get().AddWindow(RadarWindow.ToSharedRef());
+		RadarWindow->ReshapeWindow(FVector2D(Rect.Left, Rect.Top), Size);
+	}
+
 }
 
 void ASpaceshipHUD::EndPlay(const EEndPlayReason::Type Reason)
@@ -251,6 +296,10 @@ void ASpaceshipHUD::EndPlay(const EEndPlayReason::Type Reason)
 	}
 	if (Overlay && GEngine && GEngine->GameViewport) GEngine->GameViewport->RemoveViewportWidgetContent(Overlay.ToSharedRef());
 	if (ConsoleWindow) ConsoleWindow->RequestDestroyWindow();
+	if (RadarWindow) RadarWindow->RequestDestroyWindow();
+	if (FSlateApplication::IsInitialized() && DesktopInput)
+		FSlateApplication::Get().UnregisterInputPreProcessor(DesktopInput);
+	if (DashboardWindow) DashboardWindow->RequestDestroyWindow();
 	Super::EndPlay(Reason);
 }
 
@@ -315,6 +364,8 @@ void ASpaceshipHUD::ShowMenu()
 		else if (GEngine && GEngine->GameViewport) GEngine->GameViewport->AddViewportWidgetContent(Overlay.ToSharedRef(), 10);
 	}
 	Overlay->SetVisibility(EVisibility::Visible);
+	bMainTravel = bSelectingGame = false;
+	LaunchPhase = ELaunchPhase::Idle;
 	bSolarMission = bShowSolarMap = false;
 	Crew.Reset();
 	Difficulty.Reset();
@@ -347,48 +398,7 @@ void ASpaceshipHUD::ShowSelection()
 	Heading(FString::Printf(TEXT("Choose the %s"), Roles[Slot]));
 	CrewStatus(Slot);
 	if (!bStorageReady) return;
-	for (const auto& Entry : Database->GetArrayField(TEXT("profiles")))
-	{
-		const auto Profile = Entry->AsObject();
-		if (Profile->GetBoolField(TEXT("archived"))) continue;
-		const FString Name = Profile->GetStringField(TEXT("name"));
-		const bool bTaken = Crew.Contains(Profile);
-		TSharedPtr<SWidget> Avatar;
-		FString Picture;
-		Profile->TryGetStringField(TEXT("picture"), Picture);
-		if (!Picture.IsEmpty())
-		{
-			if (UTexture2D* Texture = FImageUtils::ImportFileAsTexture2D(FPaths::Combine(Storage, Picture)))
-			{
-				Portraits.Add(Texture);
-				const auto Brush = MakeShared<FSlateBrush>();
-				Brush->SetResourceObject(Texture);
-				Brush->ImageSize = FVector2D(48, 48);
-				Avatar = SNew(SImage).Image_Lambda([Brush]() -> const FSlateBrush* { return &Brush.Get(); });
-			}
-		}
-		if (!Avatar)
-		{
-			Avatar = SNew(SBox).WidthOverride(48).HeightOverride(48)
-				[SNew(SBorder).BorderImage(&Callsign).HAlign(HAlign_Center).VAlign(VAlign_Center)
-				 [SNew(STextBlock).Text(Txt(Name.Left(1).ToUpper())).ColorAndOpacity(Ice)
-				  .Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 22))]];
-		}
-		Menu->AddSlot().AutoHeight().Padding(0, 4)
-			[SNew(SButton).ButtonStyle(&ConsoleButton(false)).IsEnabled(!bTaken).ContentPadding(FMargin(10, 6)).OnClicked_Lambda([this, Profile]
-			{
-				Crew.Add(Profile);
-				Difficulty.Add(Profile->GetIntegerField(Roles[Crew.Num() - 1]));
-				if (Crew.Num() == 3) ShowOptions(); else ShowSelection();
-				return FReply::Handled();
-			})
-			[SNew(SHorizontalBox)
-			 + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Avatar.ToSharedRef()]
-			 + SHorizontalBox::Slot().Padding(12, 0).VAlign(VAlign_Center)
-			 [SNew(STextBlock).Text(Txt(Name)).ColorAndOpacity(bTaken ? Muted : Ice).Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 16)).OverflowPolicy(ETextOverflowPolicy::Ellipsis)]
-			 + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-			 [SNew(STextBlock).Text(Txt(bTaken ? TEXT("Assigned") : TEXT("Select"))).ColorAndOpacity(Muted)]]];
-	}
+	AddProfileGrid(false);
 	if (Slot == 1)
 	{
 		Button(TEXT("Fly Solo"), [this] { ShowOptions(); });
@@ -399,9 +409,121 @@ void ASpaceshipHUD::ShowSelection()
 	else Button(TEXT("Parent settings"), [this] { ShowParent(); });
 }
 
+void ASpaceshipHUD::AddProfileGrid(bool bManage)
+{
+	static const TArray<TSharedPtr<FString>> SortOptions = {
+		MakeShared<FString>(TEXT("Name A–Z")), MakeShared<FString>(TEXT("Name Z–A")),
+		MakeShared<FString>(TEXT("Youngest first")), MakeShared<FString>(TEXT("Oldest first")),
+		MakeShared<FString>(TEXT("Recently added"))
+	};
+	Menu->AddSlot().AutoHeight().Padding(0, 0, 0, 8)
+		[SNew(SHorizontalBox)
+		 + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)
+		 [SNew(STextBlock).Text(Txt(TEXT("Sort by"))).ColorAndOpacity(Muted)]
+		 + SHorizontalBox::Slot().AutoWidth()
+		 [SNew(SComboBox<TSharedPtr<FString>>).OptionsSource(&SortOptions)
+		  .InitiallySelectedItem(SortOptions[ProfileSort])
+		  .OnGenerateWidget_Lambda([](TSharedPtr<FString> Item) { return SNew(STextBlock).Text(Txt(*Item)); })
+		  .OnSelectionChanged_Lambda([this, bManage](TSharedPtr<FString> Item, ESelectInfo::Type)
+		  {
+			  const int32 Index = SortOptions.IndexOfByKey(Item);
+			  if (Index == INDEX_NONE || ProfileSort == Index) return;
+			  ProfileSort = Index;
+			  if (bManage) ShowParent(); else ShowSelection();
+		  })
+		  [SNew(STextBlock).Text_Lambda([this] { return Txt(*SortOptions[ProfileSort]); })]]];
+
+	TArray<TSharedPtr<FJsonObject>> Profiles;
+	for (const auto& Entry : Database->GetArrayField(TEXT("profiles")))
+	{
+		const auto Profile = Entry->AsObject();
+		if (bManage || !Profile->GetBoolField(TEXT("archived"))) Profiles.Add(Profile);
+	}
+	Profiles.StableSort([this](const TSharedPtr<FJsonObject>& A, const TSharedPtr<FJsonObject>& B)
+	{
+		const FString AName = A->GetStringField(TEXT("name"));
+		const FString BName = B->GetStringField(TEXT("name"));
+		const int32 NameOrder = AName.Compare(BName, ESearchCase::IgnoreCase);
+		if (ProfileSort == 1) return NameOrder > 0;
+		if (ProfileSort == 2 || ProfileSort == 3)
+		{
+			const FString ABirth = A->GetStringField(TEXT("birthday"));
+			const FString BBirth = B->GetStringField(TEXT("birthday"));
+			if (ABirth != BBirth) return ProfileSort == 2 ? ABirth > BBirth : ABirth < BBirth;
+		}
+		else if (ProfileSort == 4)
+		{
+			FString ACreated, BCreated;
+			A->TryGetStringField(TEXT("created"), ACreated);
+			B->TryGetStringField(TEXT("created"), BCreated);
+			if (ACreated != BCreated) return ACreated > BCreated;
+		}
+		return NameOrder < 0;
+	});
+
+	const auto Grid = SNew(SUniformGridPanel).SlotPadding(FMargin(4));
+	constexpr int32 Columns = 3;
+	for (int32 Index = 0; Index < Profiles.Num(); ++Index)
+	{
+		const auto Profile = Profiles[Index];
+		const FString Name = Profile->GetStringField(TEXT("name"));
+		const bool bTaken = !bManage && Crew.Contains(Profile);
+		TSharedPtr<SWidget> Avatar;
+		FString Picture;
+		if (Profile->TryGetStringField(TEXT("picture"), Picture) && !Picture.IsEmpty())
+		{
+			if (UTexture2D* Texture = FImageUtils::ImportFileAsTexture2D(FPaths::Combine(Storage, Picture)))
+			{
+				Portraits.Add(Texture);
+				const auto Brush = MakeShared<FSlateBrush>();
+				Brush->SetResourceObject(Texture);
+				Brush->ImageSize = FVector2D(Texture->GetSizeX(), Texture->GetSizeY());
+				Avatar = SNew(SScaleBox).Stretch(EStretch::ScaleToFit)
+					[SNew(SImage).Image_Lambda([Brush]() -> const FSlateBrush* { return &Brush.Get(); })];
+			}
+		}
+		if (!Avatar)
+		{
+			Avatar = SNew(SBorder).BorderImage(&Callsign).HAlign(HAlign_Center).VAlign(VAlign_Center)
+				[SNew(STextBlock).Text(Txt(Name.Left(1).ToUpper())).ColorAndOpacity(Ice)
+				 .Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 22))];
+		}
+		const FString Caption = bTaken ? TEXT("Assigned") : Profile->GetBoolField(TEXT("archived"))
+			? TEXT("Archived") : FString::Printf(TEXT("Age %d"), Age(*Profile));
+		Grid->AddSlot(Index % Columns, Index / Columns)
+			[SNew(SButton).ButtonStyle(&ConsoleButton(false)).IsEnabled(!bTaken)
+			 .ContentPadding(FMargin(8)).HAlign(HAlign_Center).ToolTipText(Txt(Name))
+			 .OnClicked_Lambda([this, Profile, bManage]
+			 {
+				 if (bManage) ShowProfileEditor(Profile);
+				 else
+				 {
+					 bSelectingGame = true;
+					 Crew.Add(Profile);
+					 Difficulty.Add(Profile->GetIntegerField(Roles[Crew.Num() - 1]));
+					 if (Crew.Num() == 3) ShowOptions(); else ShowSelection();
+				 }
+				 return FReply::Handled();
+			 })
+			 [SNew(SBox).WidthOverride(144)
+			  [SNew(SVerticalBox)
+			   + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+			   [SNew(SBox).WidthOverride(62).HeightOverride(62)[Avatar.ToSharedRef()]]
+			   + SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0).HAlign(HAlign_Center)
+			   [SNew(STextBlock).Text(Txt(Name)).ColorAndOpacity(bTaken ? Muted : Ice)
+				.Font(FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 13)).OverflowPolicy(ETextOverflowPolicy::Ellipsis)]
+			   + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+			   [SNew(STextBlock).Text(Txt(Caption)).ColorAndOpacity(Muted)]]]];
+	}
+	Menu->AddSlot().AutoHeight()[Grid];
+}
+
 void ASpaceshipHUD::ShowOptions()
 {
-	Heading(TEXT("Flight setup"), TEXT("Free Fly"));
+	bSelectingGame = true;
+	Heading(TEXT("Flight setup"), bMainTravel ? TEXT("Main Travel") : TEXT("Free Fly"));
+	Button(bMainTravel ? TEXT("Mode · Main Travel  ›") : TEXT("Mode · Free Fly  ›"),
+		[this] { bMainTravel = !bMainTravel; if (bMainTravel) bSolarMission = true; ShowOptions(); });
 	CrewStatus(INDEX_NONE);
 	Button(bSolarMission ? TEXT("Destination · Solar System  ›") : TEXT("Destination · Test  ›"),
 		[this] { bSolarMission = !bSolarMission; ShowOptions(); });
@@ -410,7 +532,7 @@ void ASpaceshipHUD::ShowOptions()
 		Button(FString::Printf(TEXT("%s · %s · %s  ›"), Roles[Seat], *Crew[Seat]->GetStringField(TEXT("name")), Levels[Difficulty[Seat]]),
 			[this, Seat] { Difficulty[Seat] = (Difficulty[Seat] + 1) % 3; ShowOptions(); }, !DifficultyLocked(*Crew[Seat], Seat));
 	}
-	Button(TEXT("Launch flight"), [this] { StartFlight(); }, true, true);
+	Button(TEXT("Launch flight"), [this] { if (bMainTravel) BeginLaunch(); else StartFlight(); }, true, true);
 	Button(TEXT("Change crew"), [this] { ShowMenu(); });
 }
 
@@ -443,12 +565,7 @@ void ASpaceshipHUD::ShowParent()
 	else
 	{
 		Button(TEXT("Add profile"), [this] { ShowProfileEditor(nullptr); });
-		for (const auto& Entry : Database->GetArrayField(TEXT("profiles")))
-		{
-			const auto Profile = Entry->AsObject();
-			Button(Profile->GetStringField(TEXT("name")) + (Profile->GetBoolField(TEXT("archived")) ? TEXT(" · Archived") : TEXT("")),
-				[this, Profile] { ShowProfileEditor(Profile); });
-		}
+		AddProfileGrid(true);
 		Button(TEXT("Export history to Excel"), [this] { ExportHistory(); ShowParent(); });
 	}
 	Button(TEXT("Back to crew selection"), [this] { Status.Reset(); ShowMenu(); });
@@ -458,10 +575,10 @@ void ASpaceshipHUD::ShowProfileEditor(TSharedPtr<FJsonObject> Profile)
 {
 	const bool bNew = !Profile;
 	if (bNew) Profile = MakeProfile(TEXT(""), TEXT(""));
-	Heading(bNew ? TEXT("Add profile") : TEXT("Edit profile"), TEXT("Birthday is required. Portraits can be imported from a local PNG or JPEG."));
+	Heading(bNew ? TEXT("Add profile") : TEXT("Edit profile"), TEXT("Enter a birthday and optionally a PNG or JPEG filename from Profile Pictures, or paste its full path."));
 	const auto Name = SNew(SEditableTextBox).Text(Txt(Profile->GetStringField(TEXT("name")))).HintText(Txt(TEXT("Name")));
 	const auto Birth = SNew(SEditableTextBox).Text(Txt(Profile->GetStringField(TEXT("birthday")))).HintText(Txt(TEXT("Birthday · YYYY-MM-DD")));
-	const auto Picture = SNew(SEditableTextBox).HintText(Txt(TEXT("Optional portrait file path")));
+	const auto Picture = SNew(SEditableTextBox).HintText(Txt(TEXT("Portrait filename or path")));
 	Menu->AddSlot().AutoHeight().Padding(0, 4)[Name];
 	Menu->AddSlot().AutoHeight().Padding(0, 4)[Birth];
 	Menu->AddSlot().AutoHeight().Padding(0, 4)[Picture];
@@ -494,16 +611,38 @@ void ASpaceshipHUD::ShowProfileEditor(TSharedPtr<FJsonObject> Profile)
 			return;
 		}
 		const auto Previous = Profile->Values;
-		const FString Source = Picture->GetText().ToString().TrimStartAndEnd();
+		FString Source = Picture->GetText().ToString().TrimStartAndEnd();
+		if (Source.Len() >= 2 && ((Source.StartsWith(TEXT("'")) && Source.EndsWith(TEXT("'"))) ||
+			(Source.StartsWith(TEXT("\"")) && Source.EndsWith(TEXT("\"")))))
+		{
+			Source = Source.Mid(1, Source.Len() - 2);
+		}
 		if (!Source.IsEmpty())
 		{
-			const FString File = NewId() + TEXT(".") + FPaths::GetExtension(Source);
+			const FString PortraitDirectory = FPaths::Combine(Storage, TEXT("Profile Pictures"));
+			if (FPaths::GetCleanFilename(Source) == Source)
+				Source = FPaths::Combine(PortraitDirectory, Source);
+			FPaths::NormalizeFilename(Source);
+			FPaths::CollapseRelativeDirectories(Source);
 			const int64 Bytes = IFileManager::Get().FileSize(*Source);
-			if (Bytes <= 0 || Bytes > 8 * 1024 * 1024 || !FImageUtils::ImportFileAsTexture2D(Source) ||
-				IFileManager::Get().Copy(*FPaths::Combine(Storage, File), *Source) != COPY_OK)
+			if (Bytes <= 0 || Bytes > 8 * 1024 * 1024 || !FImageUtils::ImportFileAsTexture2D(Source))
 			{
-				Error->SetText(Txt(TEXT("Could not import that portrait. Use a local image under 8 MB.")));
+				Error->SetText(Txt(TEXT("Could not read the portrait. Use a PNG or JPEG under 8 MB from Profile Pictures.")));
 				return;
+			}
+			FString File = Source;
+			if (FPaths::IsUnderDirectory(Source, PortraitDirectory))
+			{
+				FPaths::MakePathRelativeTo(File, *(Storage + TEXT("/")));
+			}
+			else
+			{
+				File = NewId() + TEXT(".") + FPaths::GetExtension(Source);
+				if (IFileManager::Get().Copy(*FPaths::Combine(Storage, File), *Source) != COPY_OK)
+				{
+					Error->SetText(Txt(TEXT("Could not copy the portrait. Try moving it into Profile Pictures.")));
+					return;
+				}
 			}
 			Profile->SetStringField(TEXT("picture"), File);
 		}
@@ -578,7 +717,7 @@ void ASpaceshipHUD::StartFlight()
 	FString Version;
 	GConfig->GetString(TEXT("/Script/EngineSettings.GeneralProjectSettings"), TEXT("ProjectVersion"), Version, GGameIni);
 	ActiveRun->SetStringField(TEXT("version"), Version);
-	ActiveRun->SetStringField(TEXT("mode"), TEXT("Free Fly"));
+	ActiveRun->SetStringField(TEXT("mode"), bMainTravel ? TEXT("Main Travel") : TEXT("Free Fly"));
 	ActiveRun->SetStringField(TEXT("mission"), bSolarMission ? TEXT("Solar System") : TEXT("Test"));
 	ActiveRun->SetStringField(TEXT("map"), GetWorld()->GetMapName());
 	ActiveRun->SetStringField(TEXT("outcome"), TEXT("In progress"));
@@ -653,6 +792,10 @@ void ASpaceshipHUD::FinishFlight()
 	if (!Save()) { Status = TEXT("Could not save flight results. Try ending the flight again."); return; }
 	const double Seconds = ActiveRun->GetNumberField(TEXT("seconds"));
 	ActiveRun.Reset();
+	LaunchStations = 0;
+	TravelIssue.Reset();
+	LaunchPhase = ELaunchPhase::Idle;
+	bSelectingGame = false;
 	bLampOn = false;
 	Door = 0.0f;
 	if (auto* PC = GetOwningPlayerController())
@@ -663,12 +806,24 @@ void ASpaceshipHUD::FinishFlight()
 	}
 	Overlay->SetVisibility(EVisibility::Visible);
 	Heading(TEXT("Flight complete"), FString::Printf(TEXT("Flight time: %.0f seconds   ·   Co-Pilot prompts answered: %d"), Seconds, Answers));
-	Button(TEXT("Fly again"), [this] { StartFlight(); });
+	Button(TEXT("Fly again"), [this] { if (bMainTravel) BeginLaunch(); else StartFlight(); });
 	Button(TEXT("Return to hangar"), [this] { ShowMenu(); });
 }
 
 void ASpaceshipHUD::PressCoPilotButton()
 {
+	if (bMainTravel)
+	{
+		if (!TravelIssue || !IsFlying()) return;
+		++Answers;
+		const auto Success = TravelIssue->GetObjectField(TEXT("resolution"))->GetObjectField(TEXT("success"));
+		TravelStatus = Success->GetStringField(TEXT("message"));
+		const double Time = FPlatformTime::Seconds();
+		TravelMessageUntil = Time + Success->GetNumberField(TEXT("message_seconds"));
+		TravelCooldownUntil = Time + TravelIssue->GetObjectField(TEXT("activation"))->GetNumberField(TEXT("cooldown_seconds"));
+		TravelIssue.Reset();
+		return;
+	}
 	if (ActiveRun && Crew.Num() >= 2 && bLampOn)
 	{
 		++Answers;
@@ -686,10 +841,30 @@ void ASpaceshipHUD::Tick(float DeltaSeconds)
 		const bool bReady = GEngine && GEngine->GameViewport && GEngine->GameViewport->GetWindow();
 		if (!bReady && GetWorld()->GetRealTimeSeconds() < 2.0) return;
 		bPendingCockpit = false;
-		ConfigureCockpitWindows();
+		if (bDesktopCockpit) ConfigureDesktopCockpit();
+		else ConfigureCockpitWindows();
 		ShowMenu();
 	}
 
+	if (bDesktopCockpit)
+	{
+		const double Time = FPlatformTime::Seconds();
+		if (Time >= NextVirtualFrame)
+		{
+			NextVirtualFrame = Time + 0.25;
+			LampFrame = MakeShared<FJsonObject>();
+			WriteDashboard(*LampFrame);
+			WriteLampOutputs(*LampFrame);
+		}
+	}
+
+	if (LaunchPhase == ELaunchPhase::Boot && FPlatformTime::Seconds() - LaunchPhaseStarted >= 2.0)
+	{
+		LaunchPhase = ELaunchPhase::Ready;
+		LaunchPhaseStarted = FPlatformTime::Seconds();
+		Heading(TEXT("Launch"), TEXT("Press the big red button."));
+		Button(TEXT("Launch · keyboard or mouse fallback"), [this] { CockpitLaunch(); }, true, true);
+	}
 	if (!ActiveRun) return;
 	if (const APlayerController* PC = GetOwningPlayerController(); bSolarMission && PC && PC->WasInputKeyJustPressed(EKeys::M))
 	{
@@ -700,7 +875,21 @@ void ASpaceshipHUD::Tick(float DeltaSeconds)
 		FinishFlight();
 		return;
 	}
+	const bool bWasFlying = IsFlying();
 	Door = FMath::Min(1.0f, Door + DeltaSeconds * 0.7f);
+	if (bMainTravel)
+	{
+		if (IsFlying() && !bWasFlying)
+		{
+			double GraceSeconds = 15;
+			if (TravelCatalog) TravelCatalog->GetObjectField(TEXT("game_modes"))->GetObjectField(TEXT("main_travel"))
+				->GetObjectField(TEXT("scheduler"))->TryGetNumberField(TEXT("grace_seconds_from_flight_enabled"), GraceSeconds);
+			NextPrompt = FPlatformTime::Seconds() + GraceSeconds;
+			LaunchPhase = ELaunchPhase::Idle;
+		}
+		if (IsFlying()) TickTravel(FPlatformTime::Seconds());
+		return;
+	}
 	if (Crew.Num() < 2) return;
 	const double Time = FPlatformTime::Seconds();
 	if (!bLampOn && Time >= NextPrompt)

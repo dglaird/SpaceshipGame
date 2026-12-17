@@ -240,3 +240,47 @@ void ASpacePilotPawn::DrawSolarInstruments(AHUD& HUD, UCanvas& Canvas, bool bMap
 	PlotBody(TEXT("Saturn"), ASolarFlightScene::SaturnKm, FLinearColor(0.9, 0.72, 0.5));
 	Label(TEXT("Moon shown with Earth at this zoom"), 24, 428);
 }
+
+FString ASpacePilotPawn::RadarText(double RangeKm) const
+{
+	constexpr int32 Width = 57, Height = 21;
+	TCHAR Plot[Height][Width + 1] = {};
+	for (int32 Y = 0; Y < Height; ++Y)
+	{
+		for (int32 X = 0; X < Width; ++X)
+		{
+			const double Radius = FVector2D((X - Width / 2) / 25.0, (Y - Height / 2) / 10.0).Length();
+			Plot[Y][X] = FMath::Abs(Radius - 1.0) < 0.045 || FMath::Abs(Radius - 0.5) < 0.04
+				? TEXT('·') : TEXT(' ');
+		}
+	}
+	const FVector Position = SolarScene ? SolarScene->PositionKm() : GetActorLocation() / 100000.0;
+	FString Legend;
+	if (SolarScene)
+	{
+		const TCHAR* Names[] = { TEXT("Sun"), TEXT("Earth"), TEXT("Saturn"), TEXT("Moon") };
+		const TCHAR Symbols[] = { TEXT('*'), TEXT('E'), TEXT('S'), TEXT('M') };
+		for (int32 Index = 0; Index < 4; ++Index)
+		{
+			const FVector Center = Index == 0 ? FVector::ZeroVector : SolarScene->BodyPositionKm(static_cast<ESolarDestination>(Index - 1));
+			const FVector Offset = Center - Position;
+			if (Offset.Length() > RangeKm) continue;
+			const int32 X = Width / 2 + FMath::RoundToInt(25 * Offset.X / RangeKm);
+			const int32 Y = Height / 2 - FMath::RoundToInt(10 * Offset.Y / RangeKm);
+			Plot[Y][X] = Symbols[Index];
+			Legend += FString::Printf(TEXT("%c %s   "), Symbols[Index], Names[Index]);
+		}
+	}
+	Plot[Height / 2][Width / 2] = TEXT('+');
+	FString Result = FString::Printf(TEXT(" NAVIGATION RADAR                     %.0f km\n"), RangeKm);
+	for (const auto& Row : Plot) Result += FString(Row) + TEXT("\n");
+	Result += FString::Printf(TEXT(" + Ship    %s\n X %.0f    Y %.0f    Z %.0f km\n"), *Legend, Position.X, Position.Y, Position.Z);
+	if (SolarScene)
+	{
+		Result += FString::Printf(TEXT(" %s  >  %s   %.0f km   %s"),
+			ASolarFlightScene::DestinationName(SolarScene->Destination()), ASolarFlightScene::DestinationName(JumpTarget),
+			SolarScene->JumpDistanceKm(JumpTarget, SolarSeconds), IsInSlipSpace() ? TEXT("JUMPING") :
+			bJumpArmed ? TEXT("ARMED") : TEXT("READY"));
+	}
+	return Result;
+}

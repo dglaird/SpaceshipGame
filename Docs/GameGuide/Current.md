@@ -1,6 +1,6 @@
 # Spaceship game guide
 
-**Guide v0.2 · Design draft for review**
+**Guide v0.3 · Design draft for review**
 **Game baseline · v0.0.11**
 
 ## Screen assignments
@@ -72,7 +72,7 @@ flowchart LR
 | 4 | Flight controls. Panel 5 throttle and speed OLED and indicators wake. |
 | 5 | Launch station. Panel 6 indicators wake. Arm the red button after boot. |
 
-The big red switch reports through ESP32_4. Its lamp is controlled by ESP32_3 D27. Gameplay firmware will use the game state to drive that lamp in place of the small Panel 6 button's bench-test behavior.
+The big red switch reports through ESP32_4 D23 (GPIO23). Panel 5 Button 2 uses RX2 (GPIO16) and Button 3 uses TX2 (GPIO17). Its lamp is controlled by ESP32_3 D27. Gameplay firmware will use the game state to drive that lamp in place of the small Panel 6 button's bench-test behavior.
 
 ## HDMI resolution and standby
 
@@ -99,6 +99,12 @@ ESP32s report input edges and analog values. Unreal owns launch state, flight te
 
 Keep the v0.0.11 joystick fix and ESP32 work off the Unreal game thread. Bound display refresh and serial traffic. Verify cold boot, every launch step, a premature red-button press, display and board reconnects, and a sustained flight with the physical hardware attached. Use v0.0.11 as the benchmark for the recurring freezes.
 
+## Main Travel
+
+Main Travel combines open-ended flight with issues the crew can resolve together. The first 15 seconds of flight are quiet. The 2.4-inch OLED carries the current ship status and prompts, and dashboard indicators reflect the current state. The shared catalog filters states by game mode and contains All Systems Normal and one simple co-pilot task.
+
+[Main Travel design and catalog rules](MainTravel.md) · [State catalog JSON](../../Content/Cockpit/ShipStates.json)
+
 ## Guide history
 
 Keep this document as the editable current guide. Save a dated snapshot in the archive at each review milestone and increment the guide version independently of the game version.
@@ -107,3 +113,4 @@ Keep this document as the editable current guide. Save a dated snapshot in the a
 |---|---|---|
 | [v0.1](Archive/v0.1-2026-12-16.md) | 2026-12-16 | Initial radar, screen assignments and launch sequence draft. |
 | [v0.2](Archive/v0.2-2026-12-16.md) | 2026-12-16 | Touchscreen navigation controls, slider-driven radar range, shared map and future communications. |
+| [v0.3](Archive/v0.3-main-travel.md) | 2026-12-16 | Main Travel concept, crew eligibility rules and starter state catalog. |

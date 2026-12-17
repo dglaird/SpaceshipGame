@@ -31,6 +31,7 @@ public:
 	double JumpDistanceKm(ESolarDestination Target, double FlightSeconds) const;
 	ESolarDestination Destination() const { return CurrentDestination; }
 	static const TCHAR* DestinationName(ESolarDestination Target);
+	FVector BodyPositionKm(ESolarDestination Target) const { return CenterFor(Target, CurrentTime); }
 	FVector BodyLabelPosition(ESolarDestination Target) const;
 	FVector SunLabelPosition() const;
 	double SunVisibility() const;

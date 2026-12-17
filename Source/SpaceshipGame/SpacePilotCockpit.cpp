@@ -161,8 +161,10 @@ struct ASpacePilotPawn::FPanelIO
 		int32 Role = 0;
 		double LastReply = 0.0;
 		bool bDropLine = false;
+		TMap<FString, bool> LastInputs;
 	};
 	TArray<FPanelPort> PanelPorts;
+	TSet<FString> UnidentifiedPorts;
 	TQueue<TPair<FString, FString>, EQueueMode::Spsc> Events;
 	TAtomic<bool> Busy{false};
 
@@ -171,7 +173,7 @@ struct ASpacePilotPawn::FPanelIO
 		for (const FPanelPort& Port : PanelPorts) ClosePanelPort(Port.Descriptor);
 	}
 
-	void Poll(const TSharedRef<FJsonObject>& Oled, const TSharedRef<FJsonObject>& Systems)
+	void Poll(const TSharedRef<FJsonObject>& Oled, const TSharedRef<FJsonObject>& Systems, const TSharedRef<FJsonObject>& Dashboard)
 	{
 		const double Now = FPlatformTime::Seconds();
 		const auto Hello = MakeShared<FJsonObject>();
@@ -181,11 +183,16 @@ struct ASpacePilotPawn::FPanelIO
 		{
 			Events.Enqueue(TPair<FString, FString>(Action, Page));
 		};
-		PanelPorts.RemoveAll([Now](const FPanelPort& Port)
+		PanelPorts.RemoveAll([this, Now](const FPanelPort& Port)
 		{
 			if (Now - Port.LastReply <= (Port.Role ? 4.0 : 8.0))
 			{
 				return false;
+			}
+			if (Port.Role == 0 && !UnidentifiedPorts.Contains(Port.Path))
+			{
+				UnidentifiedPorts.Add(Port.Path);
+				UE_LOG(LogTemp, Warning, TEXT("Cockpit USB port %s opened but did not report a board identity. Check that the board is running its flight sketch."), *Port.Path);
 			}
 			ClosePanelPort(Port.Descriptor);
 			return true;
@@ -246,16 +253,58 @@ struct ASpacePilotPawn::FPanelIO
 				if (Type == TEXT("hello"))
 				{
 					const int32 PreviousRole = Port.Role;
-					Port.Role = Board == TEXT("ESP32_2") ? 1 : Board == TEXT("ESP32_SYSTEMS") ? 2 : 0;
+					Port.Role = Board == TEXT("ESP32_2") ? 1 : Board == TEXT("ESP32_SYSTEMS") ? 2 :
+						Board == TEXT("ESP32_1") ? 3 : Board == TEXT("ESP32_3") ? 4 :
+						Board == TEXT("ESP32_4") ? 5 : 0;
 					if (Port.Role)
 					{
 						Port.LastReply = Now;
-						if (Port.Role != PreviousRole) UE_LOG(LogTemp, Log, TEXT("Cockpit panel %s connected on %s"), *Board, *Port.Path);
+						UnidentifiedPorts.Remove(Port.Path);
+						if (Port.Role != PreviousRole)
+						{
+							FString Firmware;
+							Input->TryGetStringField(TEXT("fw"), Firmware);
+							UE_LOG(LogTemp, Log, TEXT("Cockpit panel %s connected on %s (firmware %s)"),
+								*Board, *Port.Path, Firmware.IsEmpty() ? TEXT("unreported") : *Firmware);
+						}
 					}
 				}
 				else if (Type == TEXT("ack") && Port.Role)
 				{
 					Port.LastReply = Now;
+				}
+				else if (Type == TEXT("bench") &&
+					((Port.Role == 1 && Board == TEXT("ESP32_2")) || (Port.Role == 3 && Board == TEXT("ESP32_1")) ||
+					 (Port.Role == 4 && Board == TEXT("ESP32_3")) || (Port.Role == 5 && Board == TEXT("ESP32_4"))))
+				{
+					Port.LastReply = Now;
+					const TSharedPtr<FJsonObject>* Values = nullptr;
+					if (Port.Role == 3 && Input->TryGetObjectField(TEXT("inputs"), Values))
+					{
+						for (int32 Rocker = 1; Rocker <= 5; ++Rocker)
+						{
+							const FString Key = FString::Printf(TEXT("P1 Rocker %d"), Rocker);
+							bool bOn = false;
+							if (!(*Values)->TryGetBoolField(Key, bOn)) continue;
+							if (const bool* Prior = Port.LastInputs.Find(Key); Prior && *Prior != bOn)
+								Queue(TEXT("rocker"), FString::FromInt(Rocker - 1));
+							Port.LastInputs.Add(Key, bOn);
+						}
+					}
+					else if ((Port.Role == 1 || Port.Role == 4) && Input->TryGetObjectField(TEXT("analog"), Values))
+					{
+						int32 A = 0, B = 0;
+						if (Port.Role == 1 && (*Values)->TryGetNumberField(TEXT("P5 Slider 1"), A) &&
+							(*Values)->TryGetNumberField(TEXT("P5 Slider 2"), B))
+							Queue(TEXT("radar_sliders"), FString::Printf(TEXT("%d,%d"), A, B));
+						if (Port.Role == 4 && (*Values)->TryGetNumberField(TEXT("P6 Slider"), A))
+							Queue(TEXT("throttle"), FString::FromInt(A));
+					}
+				}
+				else if (Port.Role == 5 && Board == TEXT("ESP32_4") && Type == TEXT("bench_press") &&
+					Input->GetStringField(TEXT("control")) == TEXT("P6 Large Button"))
+				{
+					Queue(TEXT("launch"), FString());
 				}
 				else if (Port.Role == 1 && Type == TEXT("input") && Board == TEXT("ESP32_2") &&
 					Id == TEXT("panel_5_16mm_button_1") && Event == TEXT("press"))
@@ -272,7 +321,7 @@ struct ASpacePilotPawn::FPanelIO
 				}
 			}
 
-			SendPanelMessage(Port.Descriptor, Port.Role == 1 ? Oled : Port.Role == 2 ? Systems : Hello);
+			SendPanelMessage(Port.Descriptor, Port.Role == 1 ? Oled : Port.Role == 2 ? Systems : Port.Role ? Dashboard : Hello);
 		}
 		Busy.Store(false);
 	}
@@ -287,22 +336,34 @@ void ASpacePilotPawn::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
+void ASpacePilotPawn::ApplyCockpitThrottle(float Value)
+{
+	PanelThrottle = FMath::Clamp(Value, 0.f, 1.f);
+	LastPanelThrottle = FPlatformTime::Seconds();
+	if (const auto* PC = Cast<APlayerController>(GetController()))
+	{
+		if (const auto* HUD = PC->GetHUD<ASpaceshipHUD>(); HUD && HUD->UsesMainTravelControls())
+		{
+			Throttle = PanelThrottle;
+			ThrottleInput = 0.f;
+		}
+	}
+}
+
 void ASpacePilotPawn::UpdateCockpitPanels(float DeltaSeconds)
 {
 #if PLATFORM_MAC || PLATFORM_WINDOWS
 	APlayerController* PC = Cast<APlayerController>(GetController());
 	if (!PC || !PC->IsLocalController()) return;
 	auto* HUD = PC->GetHUD<ASpaceshipHUD>();
+	if (HUD && HUD->IsDesktopCockpit()) return;
 	if (!PanelIO) PanelIO = MakeShared<FPanelIO, ESPMode::ThreadSafe>();
 	TPair<FString, FString> Event;
 	while (PanelIO->Events.Dequeue(Event))
 	{
 		const FString& Action = Event.Key;
 		const FString& Page = Event.Value;
-		if (Action == TEXT("copilot") && HUD) HUD->PressCoPilotButton();
-		else if (Action == TEXT("select_jump")) SelectJump();
-		else if (Action == TEXT("confirm_jump")) ConfirmJump();
-		else if (Action == TEXT("next_target")) CycleJumpTarget();
+		if (HUD) HUD->DispatchCockpitAction(Action, Page);
 		if (Action == TEXT("page") && (Page == TEXT("overview") || Page == TEXT("engineering") ||
 			Page == TEXT("comms") || Page == TEXT("diagnostics") || Page == TEXT("navigation")))
 		{
@@ -312,6 +373,20 @@ void ASpacePilotPawn::UpdateCockpitPanels(float DeltaSeconds)
 	const double Now = FPlatformTime::Seconds();
 	if (Now < NextPanelUpdate || PanelIO->Busy.Load()) return;
 	NextPanelUpdate = Now + 0.25;
+	if (HUD && HUD->UsesMainTravelControls() && Now - LastPanelThrottle < 2.0)
+	{
+		Throttle = PanelThrottle;
+		if (HasSolarFlight())
+			SpeedRange = FMath::Clamp(1 + FMath::FloorToInt(PC->GetInputAnalogKeyState(EKeys::Gamepad_RightTriggerAxis) * 10), 1, 10);
+	}
+	const auto Dashboard = MakeShared<FJsonObject>();
+	Dashboard->SetNumberField(TEXT("v"), 1);
+	Dashboard->SetStringField(TEXT("type"), TEXT("dashboard"));
+	if (HUD)
+	{
+		HUD->WriteDashboard(*Dashboard);
+		HUD->WriteLampOutputs(*Dashboard);
+	}
 	const int32 Percent = FMath::FloorToInt(Throttle * 100.0f);
 	const int32 Speed = HasSolarFlight() ? 0 : FMath::RoundToInt(CurrentSpeed);
 	TSharedPtr<FJsonObject> Oled, Systems;
@@ -321,6 +396,11 @@ void ASpacePilotPawn::UpdateCockpitPanels(float DeltaSeconds)
 		Output->SetStringField(TEXT("type"), TEXT("display"));
 		Output->SetStringField(TEXT("id"), TEXT("panel_5_1in_screen_1"));
 		Output->SetNumberField(TEXT("throttle"), Percent);
+		Output->SetBoolField(TEXT("dashboard"), Dashboard->GetBoolField(TEXT("dashboard")) || (HUD && HUD->IsFlying()));
+		Output->SetNumberField(TEXT("stations"), Dashboard->GetNumberField(TEXT("stations")));
+		Output->SetBoolField(TEXT("booting"), Dashboard->GetBoolField(TEXT("booting")));
+		if (Dashboard->HasField(TEXT("lamp_outputs")))
+			Output->SetObjectField(TEXT("lamp_outputs"), Dashboard->GetObjectField(TEXT("lamp_outputs")).ToSharedRef());
 		Output->SetNumberField(TEXT("speed"), Speed);
 		if (HasSolarFlight())
 		{
@@ -345,7 +425,12 @@ void ASpacePilotPawn::UpdateCockpitPanels(float DeltaSeconds)
 		Output->SetStringField(TEXT("id"), TEXT("panel_5_3in_screen_1"));
 		const auto State = MakeShared<FJsonObject>();
 		State->SetStringField(TEXT("panel_page"), PanelPage);
-		State->SetStringField(TEXT("message"), TEXT("FLIGHT TEST"));
+		State->SetStringField(TEXT("message"), Dashboard->GetStringField(TEXT("message")));
+		State->SetNumberField(TEXT("radar_range_km"), Dashboard->GetNumberField(TEXT("radar_range_km")));
+		State->SetNumberField(TEXT("shields"), Dashboard->GetNumberField(TEXT("shields")));
+		State->SetBoolField(TEXT("alarm"), HUD && HUD->UsesMainTravelControls() && !Dashboard->GetStringField(TEXT("action")).IsEmpty());
+		State->SetBoolField(TEXT("dashboard"), Dashboard->GetBoolField(TEXT("dashboard")) ||
+			(static_cast<int32>(Dashboard->GetNumberField(TEXT("stations"))) & 2) != 0);
 		State->SetStringField(TEXT("last_event"), TEXT("ARROWS / WASD: FLIGHT   R: RESET"));
 		State->SetNumberField(TEXT("throttle"), Percent);
 		State->SetNumberField(TEXT("speed"), Speed);
@@ -358,9 +443,9 @@ void ASpacePilotPawn::UpdateCockpitPanels(float DeltaSeconds)
 		Systems = Output;
 	}
 	PanelIO->Busy.Store(true);
-	Async(EAsyncExecution::ThreadPool, [IO = PanelIO, Oled = Oled.ToSharedRef(), Systems = Systems.ToSharedRef()]
+	Async(EAsyncExecution::ThreadPool, [IO = PanelIO, Oled = Oled.ToSharedRef(), Systems = Systems.ToSharedRef(), Dashboard]
 	{
-		IO->Poll(Oled, Systems);
+		IO->Poll(Oled, Systems, Dashboard);
 	});
 #endif
 }
