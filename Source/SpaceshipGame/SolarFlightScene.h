@@ -11,7 +11,7 @@ class UProceduralMeshComponent;
 class UStaticMeshComponent;
 class ASpaceSceneActor;
 
-enum class ESolarDestination : uint8 { Earth, Saturn, Moon };
+enum class ESolarDestination : uint8 { Earth, Saturn, Moon, Mars, Venus, Count };
 
 UCLASS()
 class ASolarFlightScene : public AActor
@@ -38,6 +38,9 @@ public:
 	double SunFlareScale() const;
 	static const FVector EarthKm;
 	static const FVector SaturnKm;
+	static const FVector MarsKm;
+	static const FVector VenusKm;
+	static double RadiusKm(ESolarDestination Target);
 
 private:
 	FVector CenterKm() const { return CenterFor(CurrentDestination, CurrentTime); }
@@ -55,6 +58,10 @@ private:
 	TObjectPtr<UStaticMeshComponent> Moon;
 	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> Saturn;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Mars;
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Venus;
 	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> Sun;
 	UPROPERTY()

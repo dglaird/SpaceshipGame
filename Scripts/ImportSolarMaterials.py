@@ -12,13 +12,15 @@ for name, file, unlit in (
     ("Earth", "earth_daymap.jpg", False),
     ("Moon", "moon.jpg", False),
     ("Saturn", "saturn.jpg", False),
+    ("Mars", "mars.jpg", False),
+    ("Venus", "venus_atmosphere.jpg", False),
     ("Rings", "saturn_ring_alpha.png", False),
     ("Sun", "sun.jpg", True),
     ("Stars", "stars_clean.jpg", True),
     ("Clouds", "earth_clouds.jpg", False),
 ):
     only = os.environ.get("SOLAR_IMPORT_ONLY")
-    if only and name != only:
+    if only and name not in only.split(","):
         continue
     task = unreal.AssetImportTask()
     task.filename = str(source / file)

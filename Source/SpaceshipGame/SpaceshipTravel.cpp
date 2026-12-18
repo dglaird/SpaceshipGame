@@ -57,6 +57,7 @@ void ASpaceshipHUD::BeginLaunch()
 		UE_LOG(LogTemp, Warning, TEXT("Main Travel could not load ShipStates.json."));
 	}
 	LaunchStations = 0;
+	DefaultLamps.Reset();
 	RadarPreset = 1;
 	LastRadarCoarse = LastRadarFine = -1;
 	bSelectingGame = false;
@@ -145,20 +146,31 @@ void ASpaceshipHUD::WriteDashboard(FJsonObject& State) const
 	State.SetNumberField(TEXT("stations"), LaunchStations);
 	State.SetBoolField(TEXT("booting"), LaunchPhase == ELaunchPhase::Boot);
 	State.SetNumberField(TEXT("hull"), 100);
-	State.SetNumberField(TEXT("shields"), 100);
+	State.SetNumberField(TEXT("shields"), IsFlying() && VirtualAnalog.Contains(TEXT("P4 Rotary")) ? FMath::RoundToInt(VirtualAnalog.FindRef(TEXT("P4 Rotary")) * 100) : 100);
 	State.SetNumberField(TEXT("radar_preset"), RadarPreset);
 	State.SetNumberField(TEXT("radar_range_km"), RadarRangeKm());
 	State.SetBoolField(TEXT("flight"), IsFlying());
 	State.SetBoolField(TEXT("dashboard"), LaunchPhase == ELaunchPhase::Boot || LaunchPhase == ELaunchPhase::Ready || LaunchPhase == ELaunchPhase::Opening || IsFlying());
 	const double Elapsed = FPlatformTime::Seconds() - LaunchPhaseStarted;
-	State.SetBoolField(TEXT("red_lamp"), LaunchPhase == ELaunchPhase::Ready && FMath::Fmod(Elapsed, 1.0) < 0.5);
+	bool bJumpPending = false;
+	if (IsFlying())
+	{
+		if (const auto* PC = GetOwningPlayerController())
+			if (const auto* Ship = Cast<ASpacePilotPawn>(PC->GetPawn()))
+			{
+				FJsonObject Solar; Ship->WriteSolarTelemetry(Solar);
+				FString JumpState;
+				bJumpPending = Solar.TryGetStringField(TEXT("jump_state"), JumpState) && JumpState == TEXT("armed");
+			}
+	}
+	State.SetBoolField(TEXT("red_lamp"), (LaunchPhase == ELaunchPhase::Ready || bJumpPending) && FMath::Fmod(FPlatformTime::Seconds(), 1.0) < 0.5);
 	TArray<TSharedPtr<FJsonValue>> Lights;
 	for (int32 Index = 0; Index < 5; ++Index)
 	{
-		const double Delay = Index * 0.5;
 		const bool bOn = LaunchPhase == ELaunchPhase::Rockers
-			? ((LaunchStations & (1 << Index)) != 0 || (Elapsed >= Delay && FMath::Fmod(Elapsed - Delay, 1.5) < 0.75))
-			: LaunchPhase == ELaunchPhase::Boot && FMath::Fmod(Elapsed + Index * 0.12, 0.7) < 0.35;
+			? Index == FMath::FloorToInt(Elapsed / 0.75) % 5
+			: IsFlying() ? VirtualSwitches.FindRef(FString::Printf(TEXT("P1 Rocker %d"), Index + 1))
+			: LaunchPhase == ELaunchPhase::Boot && Index == FMath::FloorToInt(Elapsed / 0.25) % 5;
 		Lights.Add(MakeShared<FJsonValueBoolean>(bOn));
 	}
 	State.SetArrayField(TEXT("panel1"), Lights);
@@ -207,10 +219,62 @@ void ASpaceshipHUD::LoadCockpitControls()
 	if (CockpitControls && !CockpitControls->HasTypedField<EJson::Array>(TEXT("panels"))) CockpitControls.Reset();
 }
 
+void ASpaceshipHUD::SetCockpitLevel(const FString& Id, bool bOn, bool bChanged)
+{
+	VirtualSwitches.Add(Id, bOn);
+	if (bChanged && Id.StartsWith(TEXT("P1 Rocker ")))
+		CockpitRocker(FCString::Atoi(*Id.Right(1)) - 1);
+}
+
+void ASpaceshipHUD::PressCockpitControl(const FString& Id)
+{
+	if (Id == TEXT("P6 Large Button"))
+	{
+		DispatchCockpitAction(TEXT("launch"));
+		return;
+	}
+	if (!IsFlying()) return;
+	auto Toggle = [this](const FString& Lamp) { bool& On = DefaultLamps.FindOrAdd(Lamp); On = !On; };
+	if (Id.StartsWith(TEXT("P2 Button ")))
+		Toggle(TEXT("P2 Light ") + Id.Right(1));
+	else if (Id.StartsWith(TEXT("P6 Button ")))
+		Toggle(TEXT("P6 Light ") + Id.Right(1));
+	else if (Id == TEXT("P5 Button 1"))
+	{
+		if (TravelIssue || (!bMainTravel && bLampOn)) PressCoPilotButton();
+		else
+		{
+			const bool bOn = !DefaultLamps.FindRef(TEXT("P3 Light 1"));
+			for (const TCHAR* Lamp : {TEXT("P3 Light 1"), TEXT("P3 Light 2"), TEXT("P3 Light 3"),
+				TEXT("P5 Light 1.1"), TEXT("P5 Light 1.2"), TEXT("P5 Light 2.1"), TEXT("P5 Light 2.2")})
+				DefaultLamps.Add(Lamp, bOn);
+		}
+	}
+	else if (Id == TEXT("P5 Button 2") || Id == TEXT("P5 Button 3"))
+		Toggle(FString::Printf(TEXT("P2 Light %d"), FMath::RandRange(1, 4)));
+}
+
 void ASpaceshipHUD::DispatchCockpitAction(const FString& Action, const FString& Value)
 {
-	if (Action == TEXT("rocker")) CockpitRocker(FCString::Atoi(*Value));
-	else if (Action == TEXT("launch")) CockpitLaunch();
+	if (Action == TEXT("control_level"))
+	{
+		TArray<FString> Parts;
+		Value.ParseIntoArray(Parts, TEXT("|"));
+		if (Parts.Num() == 3) SetCockpitLevel(Parts[0], Parts[1] == TEXT("1"), Parts[2] == TEXT("1"));
+	}
+	else if (Action == TEXT("control_press")) PressCockpitControl(Value);
+	else if (Action == TEXT("control_analog"))
+	{
+		FString Id, ADC;
+		if (Value.Split(TEXT("|"), &Id, &ADC)) VirtualAnalog.Add(Id, FMath::Clamp(FCString::Atoi(*ADC) / 4095.f, 0.f, 1.f));
+	}
+	else if (Action == TEXT("rocker")) CockpitRocker(FCString::Atoi(*Value));
+	else if (Action == TEXT("launch"))
+	{
+		if (!IsFlying()) CockpitLaunch();
+		else if (const auto* PC = GetOwningPlayerController())
+			if (auto* Ship = Cast<ASpacePilotPawn>(PC->GetPawn())) Ship->ConfirmJump();
+	}
 	else if (Action == TEXT("copilot")) PressCoPilotButton();
 	else if (Action == TEXT("radar_range") && IsFlying()) CycleRadarRange();
 	else if (Action == TEXT("radar_sliders"))
@@ -259,8 +323,14 @@ void ASpaceshipHUD::WriteLampOutputs(FJsonObject& State) const
 				if (Effect == TEXT("launch_indicator")) bOn = PromptLights.IsValidIndex(Index) && PromptLights[Index]->AsBool();
 				else if (Effect == TEXT("launch_lamp")) bOn = State.GetBoolField(TEXT("red_lamp"));
 				else if (bBoot) bOn = FMath::Fmod(Elapsed + LampIndex * 0.11, 0.7) < 0.32;
-				else if (Effect == TEXT("relay")) bOn = IsCoPilotLampOn();
-				else if (Effect == TEXT("station")) bOn = !bDashboard && (Stations & (1 << Index));
+				else if (Effect == TEXT("relay")) bOn = IsFlying() && (TravelIssue || (!bMainTravel && bLampOn) ? IsCoPilotLampOn() : VirtualSwitches.FindRef(TEXT("P5 Rocker 1")));
+				else if (Effect == TEXT("station"))
+				{
+					const FString Id = Control->GetStringField(TEXT("id"));
+					if (IsFlying())
+						bOn = Id.StartsWith(TEXT("P4 Light")) ? VirtualSwitches.FindRef(TEXT("P4 Rocker 1")) : DefaultLamps.FindRef(Id);
+					else bOn = !bDashboard && (Stations & (1 << Index));
+				}
 				++LampIndex;
 				Lights->SetBoolField(Control->GetStringField(TEXT("id")), bOn);
 			}

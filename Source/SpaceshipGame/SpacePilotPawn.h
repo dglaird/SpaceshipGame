@@ -37,9 +37,9 @@ public:
 	void CycleJumpTarget();
 	void ConfirmJump();
 	void AdjustSpeedRange(int32 Step);
-	FString RadarText(double RangeKm) const;
+	void RadarContacts(FVector& Position, TArray<TPair<FString, FVector>>& Contacts) const;
 	void WriteSolarTelemetry(FJsonObject& State) const;
-	void DrawSolarInstruments(class AHUD& HUD, class UCanvas& Canvas, bool bMap);
+	void DrawSolarInstruments(class AHUD& HUD, class UCanvas& Canvas);
 
 protected:
 	virtual void BeginPlay() override;

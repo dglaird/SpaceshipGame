@@ -32,7 +32,7 @@ void hello() {
   JsonDocument packet;
   packet["type"] = "hello";
   packet["name"] = NAME;
-  packet["fw"] = "cockpit_dual_011";
+  packet["fw"] = "cockpit_dual_014";
   char uid[17];
   snprintf(uid, sizeof(uid), "%012llX", (unsigned long long)ESP.getEfuseMac());
   packet["uid"] = uid;
@@ -135,29 +135,29 @@ void showScreen() {
   screen.setPowerSave(!visible);
   if (!visible) return;
   screen.clearBuffer();
-  screen.setFont(u8g2_font_6x10_tf);
+  screen.setFont(u8g2_font_5x8_tf);
   if (!online) {
     char line[24];
 #if BENCH_BOARD == 1
-    screen.drawStr(0, 9, "PANEL 1 ROCKERS");
+    screen.drawStr(5, 13, "PANEL 1 ROCKERS");
     for (unsigned i = 0; i < 5; ++i) {
       snprintf(line, sizeof(line), "Rocker %u: %s", i + 1, inputs[i].on ? "ON" : "OFF");
-      screen.drawStr(0, 21 + i * 10, line);
+      screen.drawStr(5, 22 + i * 8, line);
     }
 #elif BENCH_BOARD == 2
-    screen.drawStr(0, 10, "PANEL 5 ADC 0-4095");
+    screen.drawStr(5, 15, "PANEL 5 ADC 0-4095");
     snprintf(line, sizeof(line), "Dial     %u", analogs[2].value);
-    screen.drawStr(0, 26, line);
+    screen.drawStr(5, 29, line);
     snprintf(line, sizeof(line), "Slider 1 %u", analogs[0].value);
-    screen.drawStr(0, 42, line);
+    screen.drawStr(5, 43, line);
     snprintf(line, sizeof(line), "Slider 2 %u", analogs[1].value);
-    screen.drawStr(0, 58, line);
+    screen.drawStr(5, 57, line);
 #else
-    screen.drawStr(0, 10, "PANEL 4 ADC 0-4095");
+    screen.drawStr(5, 15, "PANEL 4 ADC 0-4095");
     snprintf(line, sizeof(line), "Dial %u", analogs[0].value);
-    screen.drawStr(0, 30, line);
+    screen.drawStr(5, 34, line);
     snprintf(line, sizeof(line), "Lights %s", inputs[0].on ? "ON" : "OFF");
-    screen.drawStr(0, 50, line);
+    screen.drawStr(5, 53, line);
 #endif
     screen.sendBuffer();
     return;
@@ -165,33 +165,33 @@ void showScreen() {
 #if BENCH_BOARD == 1
   String text = message;
   if (!action.isEmpty()) text += " | " + action;
-  int y = 11;
-  while (!text.isEmpty() && y <= 61) {
-    int cut = min(21, static_cast<int>(text.length()));
+  int y = 15;
+  while (!text.isEmpty() && y <= 59) {
+    int cut = min(23, static_cast<int>(text.length()));
     if (text.length() > static_cast<unsigned>(cut)) {
       const int space = text.lastIndexOf(' ', cut);
       if (space > 0) cut = space;
     }
-    screen.drawStr(0, y, text.substring(0, cut).c_str());
+    screen.drawStr(5, y, text.substring(0, cut).c_str());
     text = text.substring(cut);
     text.trim();
-    y += 12;
+    y += 10;
   }
 #elif BENCH_BOARD == 2
   char line[24];
   snprintf(line, sizeof(line), "THROTTLE %d%%", throttle);
-  screen.drawStr(0, 15, line);
+  screen.drawStr(5, 18, line);
   snprintf(line, sizeof(line), "FLIGHT RANGE %d", flightRange);
-  screen.drawStr(0, 34, line);
+  screen.drawStr(5, 36, line);
   snprintf(line, sizeof(line), "SPEED %.3f km/s", speedKm);
-  screen.drawStr(0, 54, line);
+  screen.drawStr(5, 55, line);
 #else
-  screen.drawStr(0, 14, "SHIP SYSTEMS");
+  screen.drawStr(5, 18, "SHIP SYSTEMS");
   char line[24];
   snprintf(line, sizeof(line), "HULL %d%%", hull);
-  screen.drawStr(0, 34, line);
+  screen.drawStr(5, 36, line);
   snprintf(line, sizeof(line), "SHIELDS %d%%", shields);
-  screen.drawStr(0, 54, line);
+  screen.drawStr(5, 55, line);
 #endif
   screen.sendBuffer();
 #endif

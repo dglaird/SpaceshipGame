@@ -263,18 +263,7 @@ void ASpaceshipHUD::ConfigureCockpitWindows()
 			.CreateTitleBar(false).UseOSWindowBorder(false).SizingRule(ESizingRule::FixedSize)
 			.FocusWhenFirstShown(false).SupportsMaximize(false).SupportsMinimize(false)
 			[
-				SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-				.BorderBackgroundColor(FLinearColor(0.003f, 0.012f, 0.018f)).HAlign(HAlign_Center).VAlign(VAlign_Center)
-				[
-					SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle(TEXT("Mono"), 14)).ColorAndOpacity(Ice)
-					.Text_Lambda([this]
-					{
-						if (!IsFlying() && !(LaunchStations & 2)) return FText::GetEmpty();
-						const auto* PC = GetOwningPlayerController();
-						const auto* Ship = PC ? Cast<ASpacePilotPawn>(PC->GetPawn()) : nullptr;
-						return Ship ? Txt(Ship->RadarText(RadarRangeKm())) : FText::GetEmpty();
-					})
-				]
+				MakeRadarWidget()
 			];
 		FSlateApplication::Get().AddWindow(RadarWindow.ToSharedRef());
 		RadarWindow->ReshapeWindow(FVector2D(Rect.Left, Rect.Top), Size);
@@ -366,7 +355,8 @@ void ASpaceshipHUD::ShowMenu()
 	Overlay->SetVisibility(EVisibility::Visible);
 	bMainTravel = bSelectingGame = false;
 	LaunchPhase = ELaunchPhase::Idle;
-	bSolarMission = bShowSolarMap = false;
+	bSolarMission = false;
+	DefaultLamps.Reset();
 	Crew.Reset();
 	Difficulty.Reset();
 	bParentUnlocked = false;
@@ -866,10 +856,6 @@ void ASpaceshipHUD::Tick(float DeltaSeconds)
 		Button(TEXT("Launch · keyboard or mouse fallback"), [this] { CockpitLaunch(); }, true, true);
 	}
 	if (!ActiveRun) return;
-	if (const APlayerController* PC = GetOwningPlayerController(); bSolarMission && PC && PC->WasInputKeyJustPressed(EKeys::M))
-	{
-		bShowSolarMap = !bShowSolarMap;
-	}
 	if (const APlayerController* PC = GetOwningPlayerController(); PC && PC->WasInputKeyJustPressed(EKeys::Escape))
 	{
 		FinishFlight();
@@ -916,7 +902,7 @@ void ASpaceshipHUD::DrawHUD()
 		{
 			if (auto* Ship = Cast<ASpacePilotPawn>(PC->GetPawn()); Ship && Ship->HasSolarFlight())
 			{
-				Ship->DrawSolarInstruments(*this, *Canvas, bShowSolarMap);
+				Ship->DrawSolarInstruments(*this, *Canvas);
 			}
 		}
 		return;

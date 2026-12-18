@@ -87,7 +87,9 @@ uint8_t probeCapacitive() {
 }
 
 void text(const String &value, int x, int y, int size = 2, uint16_t color = FG) {
-  lcd->setTextSize(size); lcd->setTextColor(color, BG); lcd->setCursor(x, y); lcd->print(value);
+  lcd->setTextSize(size); lcd->setTextColor(color, BG);
+  const int available = max(0, (460 - x) / (6 * size));
+  lcd->setCursor(x, y + 5); lcd->print(value.substring(0, available));
 }
 
 void field(String value, int width, int x, int y, int size = 2, uint16_t color = FG) {
@@ -142,19 +144,19 @@ void drawPage() {
     if (!usbLinked || !solar) {
       field("Solar System flight required", 35, 16, 68);
     } else {
-      field(location + "  |  Alt " + String(altitude, 0) + " km", 36, 16, 59);
-      field("Sun " + String(sunDistance, 0) + " km", 37, 16, 87);
+      field(location + " / " + String(altitude, 0) + " km alt", 37, 16, 59, 1);
+      field("Sun " + String(sunDistance, 0) + " km", 37, 16, 83, 1);
       field("X " + String(coordX, 0) + " km", 30, 16, 117);
       field("Y " + String(coordY, 0) + " km", 30, 16, 140);
-      field("Radar " + String(radarRangeKm, 0) + " km  (tap)", 38, 16, 163);
-      field(boundary ? "Turn toward the flight area" : "Jump to " + jumpTarget + "  " + String(jumpDistance, 0) + " km", 38, 16, 193);
+      field("Radar " + String(radarRangeKm, 0) + " km  (tap)", 38, 16, 163, 1);
+      field(boundary ? "Turn toward the flight area" : "Jump to " + jumpTarget + "  " + String(jumpDistance, 0) + " km", 38, 16, 193, 1);
       if (jumpState == "jumping") {
         drawAction("SLIP-SPACE");
       } else {
         lcd->fillRoundRect(20, 228, 212, 40, 5, CARD);
         lcd->fillRoundRect(244, 228, 216, 40, 5, 0x226C);
         text("NEXT TARGET", 32, 241, 2);
-        text(jumpState == "armed" ? "CONFIRM JUMP" : "ARM JUMP", 256, 241, 2);
+        text(jumpState == "armed" ? "PRESS RED BUTTON" : "ARM JUMP", 254, 241, 2);
       }
     }
   } else {
@@ -162,14 +164,14 @@ void drawPage() {
     field(usbLinked ? "USB LINK: CONNECTED" : "USB LINK: WAITING", 19, 16, 98);
     text(String("ID: ") + hardwareId, 16, 134, 1);
     text(String("TOUCH: ") + (isCapacitive ? "GT911 capacitive" : "XPT2046 resistive"), 16, 162, 1);
-    text(String("UPTIME: ") + millis() / 1000 + "s  FW: systems_2.3", 16, 189, 1, MUTED);
+    text(String("UPTIME: ") + millis() / 1000 + "s  FW: systems_2.5", 16, 189, 1, MUTED);
     drawAction("TEST DISPLAY COLORS");
   }
   const char *pages[] = {"overview", "engineering", "comms", "diagnostics", "navigation"};
   const char *labels[] = {"FLIGHT", "AXES", "COMMS", "DIAG", "NAV"};
   for (int i = 0; i < 5; i++) {
     lcd->fillRect(i * 96, 280, 95, 40, page == pages[i] ? 0x330F : CARD);
-    lcd->setTextColor(FG); lcd->setTextSize(2); lcd->setCursor(i * 96 + 9, 293); lcd->print(labels[i]);
+    lcd->setTextColor(FG); lcd->setTextSize(2); lcd->setCursor(i * 96 + 9, 291); lcd->print(labels[i]);
   }
   if (!isCapacitive && !calibrated) {
     lcd->fillRect(0, 48, 480, 30, ALERT);
@@ -187,7 +189,7 @@ void drawPage() {
 void hello() {
   JsonDocument msg; msg["v"] = 1; msg["type"] = "hello";
   msg["board"] = "ESP32_SYSTEMS"; msg["name"] = DEVICE_NAME;
-  msg["uid"] = hardwareId; msg["fw"] = "systems_2.4";
+  msg["uid"] = hardwareId; msg["fw"] = "systems_2.5";
   msg["touch"] = isCapacitive ? "GT911 capacitive" : (calibrated ? "XPT2046 calibrated" : "XPT2046 needs calibration");
   msg["caps"].to<JsonArray>().add("systems");
   serializeJson(msg, Serial); Serial.println();

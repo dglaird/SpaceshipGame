@@ -29,6 +29,8 @@ public:
 	void CockpitRocker(int32 Index);
 	void CockpitLaunch();
 	void WriteDashboard(FJsonObject& State) const;
+	void SetCockpitLevel(const FString& Id, bool bOn, bool bChanged);
+	void PressCockpitControl(const FString& Id);
 	void DispatchCockpitAction(const FString& Action, const FString& Value = FString());
 	void WriteLampOutputs(FJsonObject& State) const;
 	void CycleRadarRange();
@@ -38,6 +40,7 @@ public:
 	void PressCoPilotButton();
 
 private:
+	TSharedRef<SWidget> MakeRadarWidget();
 	void ConfigureCockpitWindows();
 	void ConfigureDesktopCockpit();
 	void LoadCockpitControls();
@@ -74,7 +77,7 @@ private:
 	TSharedPtr<SWindow> ConsoleWindow, RadarWindow;
 	TSharedPtr<SWindow> DashboardWindow;
 	TSharedPtr<FJsonObject> CockpitControls, LampFrame;
-	TMap<FString, bool> VirtualSwitches;
+	TMap<FString, bool> VirtualSwitches, DefaultLamps;
 	TMap<FString, float> VirtualAnalog;
 	double NextVirtualFrame = 0.0;
 	TSharedPtr<IInputProcessor> DesktopInput;
@@ -99,7 +102,7 @@ private:
 	FString Status;
 	bool bParentUnlocked = false;
 	bool bPendingCockpit = false;
-	bool bSolarMission = false, bShowSolarMap = false;
+	bool bSolarMission = false;
 	bool bLampOn = false;
 	bool bStorageReady = false;
 	double NextPinAttempt = 0.0;

@@ -1,14 +1,14 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Spaceship cockpit simulator</title>
 <style>*{box-sizing:border-box}body{margin:0;background:#101921;color:#e8eff4;font:16px system-ui}main{max-width:1200px;margin:auto;padding:28px}h1{font-size:30px}h2{font-size:20px;margin-top:0}.grid{display:grid;grid-template-columns:1fr 1fr;gap:24px}.box{background:#1b2a37;padding:22px;border-radius:12px;margin-bottom:24px}label{display:block;margin:16px 0 7px}input[type=range]{width:100%}input[type=text],select{width:100%;padding:10px;background:#101921;color:white;border:1px solid #647d8f;border-radius:5px}button{padding:10px 14px;margin:10px 6px 0 0;border:0;border-radius:5px;cursor:pointer;font:inherit;background:#a8d8ed;color:#101921}.secondary{background:#d2dde4}.danger{background:#f5b7ae}pre{white-space:pre-wrap;overflow-wrap:anywhere}.oled{background:black;color:#68d9ff;min-height:145px;font:16px/1.5 monospace;padding:18px;max-width:320px}.muted{color:#b5c5d0;font-size:13px;line-height:1.5}#error{color:#ffd1c9;min-height:22px}.controller{border-top:1px solid #41586a;margin-top:20px;padding-top:6px}.screen{position:relative;max-width:480px;aspect-ratio:3/2;background:#08141e}.screen canvas{display:block;width:100%;height:100%}.screen button{position:absolute;margin:0;padding:0;border-radius:0;background:transparent;color:transparent}.screen button:focus-visible{outline:3px solid white;outline-offset:-4px}.nav{bottom:0;width:25%;height:12.5%}.action{left:4.1667%;top:71.25%;width:91.6667%;height:12.5%}.identity{overflow-wrap:anywhere}.name-row{display:flex;gap:6px;align-items:center}.name-row button{flex-shrink:0;margin:0}.name-row input{min-width:0}@media(max-width:850px){.grid{grid-template-columns:1fr}}</style>
 <main><h1>Spaceship cockpit simulator</h1><p>Your physical button and touchscreen control the same ship state. The computer sends updates to both screens.</p><p id="error" role="alert"></p><div class="grid"><section><div class="box"><h2>Ship controls</h2>
-<label>Reactor power <output id="reactorValue">75%</output></label><input aria-label="Reactor power" id="reactor" type="range" min="0" max="100" value="75"><label>Shield strength <output id="shieldsValue">100%</output></label><input aria-label="Shield strength" id="shields" type="range" min="0" max="100" value="100"><label>Throttle <output id="throttleValue">0%</output></label><input aria-label="Throttle" id="throttle" type="range" min="0" max="100" value="0"><label><input type="checkbox" id="alarm"> Alarm active</label><label for="message">Incoming message (21 characters)</label><input id="message" type="text" maxlength="21" value="SYSTEMS ONLINE"><button id="send">Send message</button><button class="danger" id="hit">Simulate hit</button><label><input type="checkbox" id="copilot"> Co-Pilot seat occupied</label><button id="pulse">Press Co-Pilot button</button><button class="secondary" id="reset">Reset ship</button></div>
+<label>Reactor power <output id="reactorValue">75%</output></label><input aria-label="Reactor power" id="reactor" type="range" min="0" max="100" value="75"><label>Panel 4 shield dial <output id="shieldsValue">100%</output></label><input aria-label="Shield strength" id="shields" type="range" min="0" max="100" value="100"><label>Throttle <output id="throttleValue">0%</output></label><input aria-label="Throttle" id="throttle" type="range" min="0" max="100" value="0"><label><input type="checkbox" id="alarm"> Alarm active</label><label for="message">Incoming message (21 characters)</label><input id="message" type="text" maxlength="21" value="SYSTEMS ONLINE"><button id="send">Send message</button><button class="danger" id="hit">Simulate hit</button><label><input type="checkbox" id="copilot"> Co-Pilot seat occupied</label><button id="pulse">Press Co-Pilot button</button><button class="secondary" id="reset">Reset ship</button></div>
 <div class="box"><h2>Simulated joystick axes</h2><div id="axes"></div></div>
 <div class="box"><h2>22 mm status light</h2><label for="lampMode">Light control</label><select id="lampMode"><option value="copilot">Co-Pilot prompts</option><option value="throttle">Full throttle</option><option value="alarm">Follow alarm</option><option value="on">Manual on</option><option value="off">Manual off</option></select><p id="lampRequested" aria-live="polite">Requested output: OFF</p><p class="muted" id="lampFeedback">Connect Console Controls to send the output.</p><p class="muted">Green wire: GPIO26 to MOSFET PWM+. The separate 12 V adapter powers the light. A reported output confirms the ESP32 control signal, not that the physical light is illuminated.</p></div>
 <div class="box"><h2>Main Travel</h2>
 <button id="travelStart">Start with age-2 co-pilot</button>
 <div id="travelControls" hidden>
 <p id="travelState"></p><p id="travelAction"></p><div id="travelRockers"></div>
-<button id="travelLaunch">Press launch</button><button id="travelRelay">Reset relay</button>
+<button id="travelLaunch">Big red button</button><button id="travelRelay">Panel 5 Button 1</button><div id="travelInputs"></div><button onclick="post('/travel',{action:'next_target'})">Next target</button><button onclick="post('/travel',{action:'select_jump'})">Arm jump</button><p id="jumpPreview"></p>
 </div></div>
 <div class="box"><h2>Named USB controllers</h2><p class="muted" id="usbNote"></p><div id="links"></div><p class="muted">Names are saved on this computer. Firmware role and hardware ID identify each board even if its USB port changes. Connect one at a time initially if their port descriptions look identical.</p></div></section>
 <section><div class="box"><h2>Ship systems touchscreen</h2><div class="screen"><canvas id="systems" width="480" height="320" aria-label="Ship systems touchscreen preview"></canvas><button class="action" id="screenAction" aria-label="Acknowledge alarm"></button><button class="nav" style="left:0" data-page="overview" aria-label="Overview page"></button><button class="nav" style="left:25%" data-page="engineering" aria-label="Engineering page"></button><button class="nav" style="left:50%" data-page="comms" aria-label="Communications page"></button><button class="nav" style="left:75%" data-page="diagnostics" aria-label="Diagnostics page"></button></div><p class="muted">Click the tabs and acknowledgment button to try the physical screen interface. Diagnostics shows the board identity when connected.</p></div><div class="box"><h2>1.3-inch OLED preview</h2><pre class="oled" id="oled"></pre><p class="muted">Panel 5 Button 1 answers an active Co-Pilot light prompt.</p></div><div class="box">
@@ -16,7 +16,7 @@
 <label for="radarPreviewRange">Preview scale</label><select id="radarPreviewRange">
 <option value="2500">Local</option><option value="400000">Planetary</option>
 <option value="1600000000">Solar System</option></select>
-<canvas id="radarPreview" width="480" height="320" style="width:100%;margin-top:12px" aria-label="Example solar navigation radar"></canvas>
+<label for="radarGain">Panel 5 radar sweep intensity</label><input id="radarGain" type="range" min="25" max="100" value="100"><canvas id="radarPreview" width="480" height="320" style="width:100%;margin-top:12px" aria-label="Example solar navigation radar"></canvas>
 </div><details class="box"><summary>Outgoing USB messages</summary><pre id="messages"></pre></details></section></div></main>
 <script>
 const $=id=>document.getElementById(id);let current=null,busy=false,editing=new Set(),testUntil=0;
@@ -59,27 +59,31 @@ for(let i=0;i<5;i++){
   button.onclick=()=>post('/travel',{action:'rocker',index:i});
   $('travelRockers').append(button);
 }
+for(const id of [...Array.from({length:8},(_,i)=>'P2 Button '+(i<4?'1_':'2_')+(i%4+1)), 'P4 Rocker 1','P5 Rocker 1','P5 Button 2','P5 Button 3', ...Array.from({length:4},(_,i)=>'P6 Button '+(i+1))]){
+  const b=document.createElement('button'); b.textContent=id; b.onclick=()=>post('/travel',{action:'control',id}); $('travelInputs').append(b);
+}
 function renderRadar(range){
   range = range || Number($('radarPreviewRange').value);
   const ctx = $('radarPreview').getContext('2d');
-  ctx.fillStyle = '#08141e'; ctx.fillRect(0,0,480,320);
-  ctx.strokeStyle = '#315870'; ctx.lineWidth = 1;
-  for(const radius of [60,120]){
-    ctx.beginPath(); ctx.arc(240,156,radius,0,Math.PI*2); ctx.stroke();
-  }
-  ctx.beginPath(); ctx.moveTo(120,156); ctx.lineTo(360,156);
-  ctx.moveTo(240,36); ctx.lineTo(240,276); ctx.stroke();
-  ctx.fillStyle = '#6de1d7'; ctx.font = '15px monospace';
-  ctx.fillText('RADAR  ·  '+Math.round(range).toLocaleString()+' km',16,22);
-  ctx.fillText('EARTH APPROACH  ·  SIMULATED POSITION',16,302);
-  const objects = [
+  ctx.fillStyle='#020b04'; ctx.fillRect(0,0,480,320);
+  const cx=240,cy=156,r=120;
+  ctx.strokeStyle='#174b24'; ctx.lineWidth=1;
+  for(let i=-3;i<=3;i++){ctx.beginPath();ctx.moveTo(cx+i*40,cy-r);ctx.lineTo(cx+i*40,cy+r);ctx.moveTo(cx-r,cy+i*40);ctx.lineTo(cx+r,cy+i*40);ctx.stroke();}
+  for(const radius of [30,60,90,120]){ctx.strokeStyle=radius===120?'#42d66b':'#28633a';ctx.beginPath();ctx.arc(cx,cy,radius,0,Math.PI*2);ctx.stroke();}
+  const sweep=performance.now()/2000*Math.PI;
+  for(let i=0;i<42;i++){const a=sweep-i*Math.PI/180;ctx.strokeStyle='rgba(60,225,90,'+(0.3*(current?.ship.radar_gain??1)*(1-i/42))+')';ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(cx+Math.sin(a)*r,cy-Math.cos(a)*r);ctx.stroke();}
+  ctx.strokeStyle='#48de6e';ctx.fillStyle='#93f5aa';ctx.font='10px monospace';
+  for(let bearing=0;bearing<360;bearing+=5){const a=bearing*Math.PI/180,n=bearing%30===0?8:4;ctx.beginPath();ctx.moveTo(cx+Math.sin(a)*r,cy-Math.cos(a)*r);ctx.lineTo(cx+Math.sin(a)*(r-n),cy-Math.cos(a)*(r-n));ctx.stroke();if(bearing%45===0)ctx.fillText(String(bearing).padStart(3,'0'),cx+Math.sin(a)*(r+11)-8,cy-Math.cos(a)*(r+11)+4);}
+  ctx.font='13px monospace';ctx.fillText('NAVIGATION RADAR',16,20);ctx.fillText(Math.round(range).toLocaleString()+' km',310,20);
+  ctx.fillText('SIMULATED '+(current?.ship.location||'EARTH').toUpperCase()+' POSITION',16,305);
+  const objects = current?.ship.radar_contacts?.map(c=>[c.name,c.x,c.y,c.z]) || [
     ['Earth',-19000,9000], ['Moon',285000,215000],
-    ['Sun',-130000000,-70000000], ['Saturn',1050000000,620000000]
+    ['Sun',26007032,-144786305], ['Saturn',848913135,944232538], ['Mars',217298138,-222729596], ['Venus',13172926,-37970839]
   ];
-  for(const [name,x,y] of objects){
-    if(Math.hypot(x,y)>range)continue;
+  for(const [name,x,y,z=0] of objects){
+    if(Math.hypot(x,y,z)>range)continue;
     const px=240+x/range*120,py=156-y/range*120;
-    ctx.fillStyle='#efba72'; ctx.fillRect(px-2,py-2,5,5);
+    ctx.fillStyle='#79e99b'; ctx.fillRect(px-2,py-2,5,5);
     ctx.fillText(name,px+7,py-6);
   }
   ctx.fillStyle='#e0f9ff';
@@ -87,10 +91,12 @@ function renderRadar(range){
   ctx.lineTo(240,160); ctx.lineTo(246,163); ctx.closePath(); ctx.fill();
 }
 $('radarPreviewRange').onchange=()=>renderRadar(current?.ship.radar_range_km);
+$('radarGain').oninput=()=>editing.add('radarGain');$('radarGain').onchange=async()=>{await post('/state',{radar_gain:Number($('radarGain').value)/100});editing.delete('radarGain')};
 function renderTravel(travel){
   $('travelControls').hidden=!travel;
   if(!travel)return;
   $('travelState').textContent=travel.message;
+  $('jumpPreview').textContent=travel.location+' > '+travel.jump_target+' / '+travel.jump_state;
   $('travelAction').textContent=travel.action;
   $('travelLaunch').disabled=travel.phase!=='ready';
   $('travelRelay').disabled=!travel.action;
@@ -108,6 +114,6 @@ function renderBench(role, bench) {
   for (const [label, raw] of Object.entries(bench.analog || {})) lines.push(label + ' — ' + raw + ' / 4095');
   el.textContent = lines.join('\n');
 }
-async function poll(){if(busy)return;busy=true;try{const r=await fetch('/api');if(!r.ok)throw Error('Simulator unavailable');const data=await r.json();current=data;updateLamp(data);renderTravel(data.ship.travel);renderRadar(data.ship.radar_range_km);$('copilot').checked=data.ship.copilot;for(const key of Object.keys(axes))if(!editing.has(key)){$(key).value=data.ship[key];$(key).previousElementSibling.textContent=data.ship[key]+'%'}for(const key of ['reactor','shields','throttle'])if(!editing.has(key)){$(key).value=data.ship[key];$(key+'Value').textContent=data.ship[key]+'%'}if(document.activeElement!==$('message'))$('message').value=data.ship.message;$('alarm').checked=data.ship.alarm;$('oled').textContent=data.messages.oled.lines.join('\n');$('messages').textContent=JSON.stringify(data.messages,null,2);$('usbNote').textContent=data.usb_available?'Boards can share a powered USB data hub. Close Arduino Serial Monitor before connecting.':'Preview works. Install pyserial for USB communication.';for(const role of Object.keys(controllerLabels)){if(document.activeElement!==$(role+'Name'))$(role+'Name').value=data.names[role];const sel=$(role+'Port'),chosen=sel.value,signature=JSON.stringify(data.ports);if(sel.dataset.ports!==signature){sel.replaceChildren(new Option('Select USB port',''),...data.ports.map(p=>new Option(p.device+' — '+p.description+(p.serial_number?' · '+p.serial_number:''),p.device)));sel.value=chosen;sel.dataset.ports=signature}const link=data.links[role];$(role+'Status').textContent=link.status+' · ACKs '+link.acknowledgments;$(role+'Identity').textContent=link.board?`Firmware: ${link.firmware_name} · Role: ${link.board} · Hardware ID: ${link.hardware_id||'Upload named firmware to show ID'}`:'Identity will appear after matching firmware replies.';renderBench(role,link.bench)}draw(data.ship)}catch(e){$('error').textContent='Cannot reach Python. Check that simulator.py is running, then refresh this page.'}finally{busy=false}}
+async function poll(){if(busy)return;busy=true;try{const r=await fetch('/api');if(!r.ok)throw Error('Simulator unavailable');const data=await r.json();current=data;if(!editing.has('radarGain'))$('radarGain').value=Math.round(data.ship.radar_gain*100);updateLamp(data);renderTravel(data.ship.travel);renderRadar(data.ship.radar_range_km);$('copilot').checked=data.ship.copilot;for(const key of Object.keys(axes))if(!editing.has(key)){$(key).value=data.ship[key];$(key).previousElementSibling.textContent=data.ship[key]+'%'}for(const key of ['reactor','shields','throttle'])if(!editing.has(key)){$(key).value=data.ship[key];$(key+'Value').textContent=data.ship[key]+'%'}if(document.activeElement!==$('message'))$('message').value=data.ship.message;$('alarm').checked=data.ship.alarm;$('oled').textContent=data.messages.oled.lines.join('\n');$('messages').textContent=JSON.stringify(data.messages,null,2);$('usbNote').textContent=data.usb_available?'Boards can share a powered USB data hub. Close Arduino Serial Monitor before connecting.':'Preview works. Install pyserial for USB communication.';for(const role of Object.keys(controllerLabels)){if(document.activeElement!==$(role+'Name'))$(role+'Name').value=data.names[role];const sel=$(role+'Port'),chosen=sel.value,signature=JSON.stringify(data.ports);if(sel.dataset.ports!==signature){sel.replaceChildren(new Option('Select USB port',''),...data.ports.map(p=>new Option(p.device+' — '+p.description+(p.serial_number?' · '+p.serial_number:''),p.device)));sel.value=chosen;sel.dataset.ports=signature}const link=data.links[role];$(role+'Status').textContent=link.status+' · ACKs '+link.acknowledgments;$(role+'Identity').textContent=link.board?`Firmware: ${link.firmware_name} · Role: ${link.board} · Hardware ID: ${link.hardware_id||'Upload named firmware to show ID'}`:'Identity will appear after matching firmware replies.';renderBench(role,link.bench)}draw(data.ship)}catch(e){$('error').textContent='Cannot reach Python. Check that simulator.py is running, then refresh this page.'}finally{busy=false}}
 poll();setInterval(poll,500);
 </script></html>

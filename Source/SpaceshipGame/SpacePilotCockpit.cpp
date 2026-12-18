@@ -162,6 +162,8 @@ struct ASpacePilotPawn::FPanelIO
 		double LastReply = 0.0;
 		bool bDropLine = false;
 		TMap<FString, bool> LastInputs;
+		TMap<FString, uint32> LastPresses;
+		int32 LastPanel1Lights = -1;
 	};
 	TArray<FPanelPort> PanelPorts;
 	TSet<FString> UnidentifiedPorts;
@@ -222,7 +224,7 @@ struct ASpacePilotPawn::FPanelIO
 				const uint8 Byte = Buffer[Index];
 				if (Byte != '\n')
 				{
-					if (Port.Incoming.Num() >= 1024)
+					if (Port.Incoming.Num() >= 2048)
 					{
 						Port.bDropLine = true;
 					}
@@ -279,19 +281,48 @@ struct ASpacePilotPawn::FPanelIO
 				{
 					Port.LastReply = Now;
 					const TSharedPtr<FJsonObject>* Values = nullptr;
-					if (Port.Role == 3 && Input->TryGetObjectField(TEXT("inputs"), Values))
+					if (Port.Role == 3 && Input->TryGetObjectField(TEXT("outputs"), Values))
 					{
-						for (int32 Rocker = 1; Rocker <= 5; ++Rocker)
+						int32 Mask = 0;
+						bool bComplete = true;
+						for (int32 Lamp = 1; Lamp <= 5; ++Lamp)
 						{
-							const FString Key = FString::Printf(TEXT("P1 Rocker %d"), Rocker);
 							bool bOn = false;
-							if (!(*Values)->TryGetBoolField(Key, bOn)) continue;
-							if (const bool* Prior = Port.LastInputs.Find(Key); Prior && *Prior != bOn)
-								Queue(TEXT("rocker"), FString::FromInt(Rocker - 1));
+							bComplete &= (*Values)->TryGetBoolField(FString::Printf(TEXT("P1 Light %d"), Lamp), bOn);
+							if (bOn) Mask |= 1 << (Lamp - 1);
+						}
+						if (bComplete && Mask != Port.LastPanel1Lights)
+						{
+							Port.LastPanel1Lights = Mask;
+							UE_LOG(LogTemp, Verbose, TEXT("Panel 1 reported lamp mask %d at %.3f"), Mask, Now);
+						}
+					}
+					if (Input->TryGetObjectField(TEXT("inputs"), Values))
+					{
+						for (const auto& Pair : (*Values)->Values)
+						{
+							if (Pair.Value->Type != EJson::Boolean) continue;
+							const FString Key(*Pair.Key);
+							const bool bOn = Pair.Value->AsBool();
+							const bool* Prior = Port.LastInputs.Find(Key);
+							if (!Prior || *Prior != bOn)
+								Queue(TEXT("control_level"), Key + FString::Printf(TEXT("|%d|%d"), bOn, Prior != nullptr));
 							Port.LastInputs.Add(Key, bOn);
 						}
 					}
-					else if ((Port.Role == 1 || Port.Role == 4) && Input->TryGetObjectField(TEXT("analog"), Values))
+					if (Input->TryGetObjectField(TEXT("presses"), Values))
+					{
+						for (const auto& Pair : (*Values)->Values)
+						{
+							const FString Key(*Pair.Key);
+							if (Pair.Value->Type != EJson::Number || !Key.Contains(TEXT("Button"))) continue;
+							const uint32 PressCount = static_cast<uint32>(Pair.Value->AsNumber());
+							if (const uint32* Prior = Port.LastPresses.Find(Key); Prior && PressCount > *Prior && PressCount - *Prior <= 32)
+								for (uint32 Press = *Prior; Press < PressCount; ++Press) Queue(TEXT("control_press"), Key);
+							Port.LastPresses.Add(Key, PressCount);
+						}
+					}
+					if ((Port.Role == 1 || Port.Role == 4) && Input->TryGetObjectField(TEXT("analog"), Values))
 					{
 						int32 A = 0, B = 0;
 						if (Port.Role == 1 && (*Values)->TryGetNumberField(TEXT("P5 Slider 1"), A) &&
@@ -299,17 +330,10 @@ struct ASpacePilotPawn::FPanelIO
 							Queue(TEXT("radar_sliders"), FString::Printf(TEXT("%d,%d"), A, B));
 						if (Port.Role == 4 && (*Values)->TryGetNumberField(TEXT("P6 Slider"), A))
 							Queue(TEXT("throttle"), FString::FromInt(A));
+						for (const auto& Pair : (*Values)->Values)
+							if (FString(*Pair.Key).EndsWith(TEXT("Rotary")) && Pair.Value->Type == EJson::Number)
+								Queue(TEXT("control_analog"), FString(*Pair.Key) + FString::Printf(TEXT("|%d"), FMath::RoundToInt(Pair.Value->AsNumber())));
 					}
-				}
-				else if (Port.Role == 5 && Board == TEXT("ESP32_4") && Type == TEXT("bench_press") &&
-					Input->GetStringField(TEXT("control")) == TEXT("P6 Large Button"))
-				{
-					Queue(TEXT("launch"), FString());
-				}
-				else if (Port.Role == 1 && Type == TEXT("input") && Board == TEXT("ESP32_2") &&
-					Id == TEXT("panel_5_16mm_button_1") && Event == TEXT("press"))
-				{
-					Queue(TEXT("copilot"), FString());
 				}
 				else if (Port.Role == 2 && Type == TEXT("touch") && Board == TEXT("ESP32_SYSTEMS"))
 				{

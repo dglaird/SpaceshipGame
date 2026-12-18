@@ -61,14 +61,7 @@ void ASpaceshipHUD::ConfigureDesktopCockpit()
 		.AutoCenter(EAutoCenter::None).ScreenPosition(Origin + FVector2D(LeftWidth + 12, 0))
 		.ClientSize(FVector2D(Width - LeftWidth - 12, TopHeight)).FocusWhenFirstShown(false)
 		[
-			SNew(SBorder).HAlign(HAlign_Center).VAlign(VAlign_Center)
-			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-			.BorderBackgroundColor(FLinearColor(0.005f, 0.015f, 0.025f))
-			[
-				SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle(TEXT("Mono"), 10))
-				.ColorAndOpacity(FLinearColor(0.70f, 0.94f, 1.0f))
-				.Text_Lambda([this] { return DesktopDisplayText(0); })
-			]
+			MakeRadarWidget()
 		];
 	FSlateApplication::Get().AddWindow(RadarWindow.ToSharedRef());
 
@@ -133,13 +126,14 @@ void ASpaceshipHUD::ConfigureDesktopCockpit()
 				else
 				{
 					Controls->AddSlot()
-						[SNew(SButton).ToolTipText(FText::FromString(Action.IsEmpty() ? TEXT("No gameplay action assigned yet") : Label))
+						[SNew(SButton).ToolTipText(FText::FromString(Label))
 						.Text_Lambda([this, Id, Label, Kind] {
 							return FText::FromString(Kind == TEXT("rocker")
 								? Label + (VirtualSwitches.FindRef(Id) ? TEXT(" · UP") : TEXT(" · DOWN")) : Label);
 						})
 						.OnClicked_Lambda([this, Id, Kind, Action, Index] {
 							if (Kind == TEXT("rocker")) SetVirtualSwitch(Id, Action, Index);
+							else if (Kind == TEXT("button")) PressCockpitControl(Id);
 							else if (!Action.IsEmpty()) DispatchCockpitAction(Action);
 							return FReply::Handled();
 						})];
@@ -176,7 +170,7 @@ FText ASpaceshipHUD::DesktopDisplayText(int32 Display) const
 	switch (Display)
 	{
 		case 0:
-			return Ship && (bDashboard || (Stations & 2)) ? FText::FromString(Ship->RadarText(RadarRangeKm())) : FText::GetEmpty();
+			return FText::GetEmpty();
 		case 1:
 		{
 			if (!Ship || !(bDashboard || (Stations & 2))) return FText::GetEmpty();
@@ -216,9 +210,7 @@ FText ASpaceshipHUD::DesktopDisplayText(int32 Display) const
 
 void ASpaceshipHUD::SetVirtualSwitch(const FString& Id, const FString& Action, int32 Index)
 {
-	bool& Position = VirtualSwitches.FindOrAdd(Id);
-	Position = !Position;
-	if (!Action.IsEmpty()) DispatchCockpitAction(Action, FString::FromInt(Index));
+	SetCockpitLevel(Id, !VirtualSwitches.FindRef(Id), true);
 }
 
 void ASpaceshipHUD::SetVirtualAnalog(const FString& Id, float Value)
@@ -241,7 +233,7 @@ bool ASpaceshipHUD::VirtualLamp(const FString& Id) const
 
 bool ASpaceshipHUD::HandleDesktopCockpitKey(FKey Key)
 {
-	if (LaunchPhase == ELaunchPhase::Rockers)
+	if (LaunchPhase == ELaunchPhase::Rockers || IsFlying())
 	{
 		const FKey RockerKeys[] = {EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five};
 		for (int32 Index = 0; Index < UE_ARRAY_COUNT(RockerKeys); ++Index)

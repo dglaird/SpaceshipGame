@@ -1,7 +1,7 @@
 # Spaceship game guide
 
-**Guide v0.3 · Design draft for review**
-**Game baseline · v0.0.11**
+**Guide v0.4 · Current cockpit design**
+**Game baseline · v0.1.4**
 
 ## Screen assignments
 
@@ -58,7 +58,7 @@ flowchart LR
 
 1. **Standby.** With the dashboard powered and no game or simulator connected, the controllers run their standalone test behaviors. When the host connects, it takes over the lights and screens and disarms gameplay inputs until the appropriate launch step. Actual electrical power-off remains a separate hardware requirement for the controllers and the HDMI screen.
 2. **Game selection.** Starting selection on the main computer wakes only the 2.4-inch dashboard screen and shows **Game Selection**. The TV can show the parked ship and closed doors.
-3. **Initiate Launch Sequence.** When game and crew selection is confirmed, the 2.4-inch OLED shows **Initiate Launch Sequence**. Start slow flashing on the leftmost Panel 1 22 mm light immediately. Start the other four at 0.5, 1.0, 1.5 and 2.0 seconds. Capture each debounced rocker position when the sequence starts. A change in either direction counts once for that station. The suggested acknowledgment is to stop flashing and hold that station's light steady when accepted. A suggested rule is to accept flips in any order after sequence entry, even if the corresponding flash has yet to begin.
+3. **Initiate Launch Sequence.** When game and crew selection is confirmed, the 2.4-inch OLED shows **Initiate Launch Sequence**. Cycle the Panel 1 lights from 1 to 5 continuously, with exactly one light on at a time for 0.75 seconds. Capture each debounced rocker position when the sequence starts. A change in either direction counts once for that station. Record each station as acknowledged without interrupting the one-light chase. A suggested rule is to accept flips in any order after sequence entry, even if the corresponding flash has yet to begin.
 4. **Booting Up.** After all five stations are accepted, run a short coordinated pulse or chase across the dashboard lights. Show **Booting Up** on the 2.4-inch OLED. Let screens and lights settle to their in-game states afterward.
 5. **Launch.** Pulse the big red lamp and show **Launch**. Accept a fresh press of the big red button in this state. Open the hangar doors on the TV and hand flight control to the pilot once the opening clears.
 
@@ -72,7 +72,7 @@ flowchart LR
 | 4 | Flight controls. Panel 5 throttle and speed OLED and indicators wake. |
 | 5 | Launch station. Panel 6 indicators wake. Arm the red button after boot. |
 
-The big red switch reports through ESP32_4 D23 (GPIO23). Panel 5 Button 2 uses RX2 (GPIO16) and Button 3 uses TX2 (GPIO17). Its lamp is controlled by ESP32_3 D27. While the host is connected, it drives that lamp independently of the small Panel 6 button. In standalone mode Button 4 toggles both its small lamp and the red lamp.
+During flight, the default Panel 1 rocker positions control their matching lamps and either row of Panel 2 buttons toggles its associated lamp. The big red switch confirms an armed slip-space jump. The big red switch reports through ESP32_4 D23 (GPIO23). Panel 5 Button 2 uses RX2 (GPIO16) and Button 3 uses TX2 (GPIO17). Its lamp is controlled by ESP32_3 D27. While the host is connected, it drives that lamp independently of the small Panel 6 button. In standalone mode Button 4 toggles both its small lamp and the red lamp.
 
 ## HDMI resolution and standby
 
@@ -114,3 +114,4 @@ Keep this document as the editable current guide. Save a dated snapshot in the a
 | [v0.1](Archive/v0.1-2026-12-16.md) | 2026-12-16 | Initial radar, screen assignments and launch sequence draft. |
 | [v0.2](Archive/v0.2-2026-12-16.md) | 2026-12-16 | Touchscreen navigation controls, slider-driven radar range, shared map and future communications. |
 | [v0.3](Archive/v0.3-main-travel.md) | 2026-12-16 | Main Travel concept, crew eligibility rules and starter state catalog. |
+| v0.4 (current) | 2026-12-17 | Green radar, one-light launch chase, default test-style controls, red-button jump and Mars/Venus. |

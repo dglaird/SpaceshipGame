@@ -73,6 +73,8 @@ namespace
 // The Earth–Moon barycenter is used as the center of the simplified Earth region.
 const FVector ASolarFlightScene::EarthKm(-26007032, 144786305, -9854);
 const FVector ASolarFlightScene::SaturnKm(822906103, 1089018843, -51667819);
+const FVector ASolarFlightScene::MarsKm(191291106, -77943291, -6322869);
+const FVector ASolarFlightScene::VenusKm(-12834106, 106815466, 2209138);
 
 ASolarFlightScene::ASolarFlightScene()
 {
@@ -92,6 +94,8 @@ ASolarFlightScene::ASolarFlightScene()
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> EarthMat(TEXT("/Game/SolarSystem/M_EarthOrbit.M_EarthOrbit"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> MoonMat(TEXT("/Game/SolarSystem/M_Moon.M_Moon"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> SaturnMat(TEXT("/Game/SolarSystem/M_Saturn.M_Saturn"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> MarsMat(TEXT("/Game/SolarSystem/M_Mars.M_Mars"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> VenusMat(TEXT("/Game/SolarSystem/M_Venus.M_Venus"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> SunMat(TEXT("/Game/SolarSystem/M_Sun.M_Sun"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> StarsMat(TEXT("/Game/SolarSystem/M_Stars.M_Stars"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> RingMat(TEXT("/Game/SolarSystem/M_Rings.M_Rings"));
@@ -112,6 +116,8 @@ ASolarFlightScene::ASolarFlightScene()
 	Atmosphere = EarthLayer(TEXT("Earth Atmosphere"), AirMat.Object, 2);
 	Moon = AddSphere(TEXT("Moon"), MoonMat.Object);
 	Saturn = AddSphere(TEXT("Saturn"), SaturnMat.Object);
+	Mars = AddSphere(TEXT("Mars"), MarsMat.Object);
+	Venus = AddSphere(TEXT("Venus"), VenusMat.Object);
 	Sun = AddSphere(TEXT("Sun"), SunMat.Object);
 	Stars = AddSphere(TEXT("Star sphere"), StarsMat.Object);
 	Stars->SetRelativeScale3D(FVector(SkyDepth / 50.0));
@@ -171,13 +177,30 @@ void ASolarFlightScene::EndPlay(const EEndPlayReason::Type Reason)
 FVector ASolarFlightScene::CenterFor(ESolarDestination Target, double Time) const
 {
 	if (Target == ESolarDestination::Saturn) return SaturnKm;
+	if (Target == ESolarDestination::Mars) return MarsKm;
+	if (Target == ESolarDestination::Venus) return VenusKm;
 	return Target == ESolarDestination::Moon ? EarthKm + MoonOffsetKm(Time) : EarthKm;
 }
 
 const TCHAR* ASolarFlightScene::DestinationName(ESolarDestination Target)
 {
 	if (Target == ESolarDestination::Earth) return TEXT("Earth");
-	return Target == ESolarDestination::Moon ? TEXT("Moon") : TEXT("Saturn");
+	if (Target == ESolarDestination::Moon) return TEXT("Moon");
+	if (Target == ESolarDestination::Mars) return TEXT("Mars");
+	if (Target == ESolarDestination::Venus) return TEXT("Venus");
+	return TEXT("Saturn");
+}
+
+double ASolarFlightScene::RadiusKm(ESolarDestination Target)
+{
+	switch (Target)
+	{
+		case ESolarDestination::Mars: return 3389.5;
+		case ESolarDestination::Venus: return 6051.8;
+		case ESolarDestination::Saturn: return SaturnRadiusKm;
+		case ESolarDestination::Moon: return MoonRadiusKm;
+		default: return EarthRadiusKm;
+	}
 }
 
 void ASolarFlightScene::Enter(ESolarDestination InDestination, double FlightSeconds)
@@ -186,6 +209,7 @@ void ASolarFlightScene::Enter(ESolarDestination InDestination, double FlightSeco
 	CurrentTime = FlightSeconds;
 	const bool bSaturn = CurrentDestination == ESolarDestination::Saturn;
 	const bool bMoon = CurrentDestination == ESolarDestination::Moon;
+	const bool bEarthRegion = CurrentDestination == ESolarDestination::Earth || bMoon;
 	const FVector Sunward = -CenterKm().GetSafeNormal();
 	LocalKm = Sunward * 355000.0;
 	if (bSaturn) LocalKm.Z += 120000.0;
@@ -211,6 +235,12 @@ void ASolarFlightScene::Enter(ESolarDestination InDestination, double FlightSeco
 		ArrivalDirection = ToWorldAxes((TowardEarth + TowardMoon).GetSafeNormal());
 	}
 	else if (bSaturn) ArrivalDirection = ToWorldAxes(-LocalKm);
+	else if (!bEarthRegion)
+	{
+		const FVector Side = FVector::CrossProduct(FVector::UpVector, Sunward).GetSafeNormal();
+		LocalKm = (Sunward + Side * 0.65).GetSafeNormal() * (RadiusKm(CurrentDestination) + 3500.0);
+		ArrivalDirection = ToWorldAxes(-LocalKm).GetSafeNormal();
+	}
 	const FVector ToSun = -PositionKm();
 	Sunlight->SetWorldRotation(ToWorldAxes(-ToSun).Rotation());
 	const double DistanceAU = ToSun.Length() / AU;
@@ -218,10 +248,10 @@ void ASolarFlightScene::Enter(ESolarDestination InDestination, double FlightSeco
 	// Lift outer-system visual exposure gently while preserving darker light than at Earth.
 	Sunlight->SetIntensity(3.3 / FMath::Sqrt(FMath::Max(DistanceAU, 0.1)));
 	Sunlight->SetLightSourceAngle(FMath::RadiansToDegrees(2.0 * FMath::Asin(SunRadiusKm / ToSun.Length())));
-	Earth->SetVisibility(!bSaturn);
-	Clouds->SetVisibility(!bSaturn);
-	Atmosphere->SetVisibility(!bSaturn);
-	if (!bSaturn)
+	Earth->SetVisibility(bEarthRegion);
+	Clouds->SetVisibility(bEarthRegion);
+	Atmosphere->SetVisibility(bEarthRegion);
+	if (bEarthRegion)
 	{
 		if (Earth->GetNumSections() == 0)
 		{
@@ -238,7 +268,9 @@ void ASolarFlightScene::Enter(ESolarDestination InDestination, double FlightSeco
 			Material->SetVectorParameterValue(TEXT("EarthSunDirection"), FLinearColor(ToSunFromEarth.X, ToSunFromEarth.Y, ToSunFromEarth.Z, 0));
 		}
 	}
-	Moon->SetVisibility(!bSaturn);
+	Moon->SetVisibility(bEarthRegion);
+	Mars->SetVisibility(CurrentDestination == ESolarDestination::Mars);
+	Venus->SetVisibility(CurrentDestination == ESolarDestination::Venus);
 	Saturn->SetVisibility(bSaturn);
 	Rings->SetVisibility(bSaturn);
 	if (bSaturn && Rings->GetNumSections() == 0)
@@ -283,10 +315,10 @@ bool ASolarFlightScene::Move(const FVector& DeltaKm, double FlightSeconds)
 	const bool bSaturn = CurrentDestination == ESolarDestination::Saturn;
 	const bool bMoon = CurrentDestination == ESolarDestination::Moon;
 	const double Limit = bSaturn ? 650000.0 : bMoon ? 80000.0 : 500000.0;
-	const double Minimum = (bSaturn ? SaturnRadiusKm : bMoon ? MoonRadiusKm : EarthRadiusKm) + 250.0;
+	const double Minimum = RadiusKm(CurrentDestination) + 250.0;
 	if ((Proposed.Length() > Limit && Proposed.Length() > LocalKm.Length()) ||
 		(Proposed.Length() < Minimum && Proposed.Length() < LocalKm.Length())) return false;
-	if (!bSaturn && !bMoon)
+	if (CurrentDestination == ESolarDestination::Earth)
 	{
 		const FVector MoonOffset = MoonOffsetKm(FlightSeconds);
 		if ((Proposed - MoonOffset).Length() < MoonRadiusKm + 100.0 &&
@@ -303,8 +335,7 @@ FVector ASolarFlightScene::ArrivalFacing() const
 
 double ASolarFlightScene::AltitudeKm() const
 {
-	return LocalKm.Length() - (CurrentDestination == ESolarDestination::Saturn ? SaturnRadiusKm :
-		CurrentDestination == ESolarDestination::Moon ? MoonRadiusKm : EarthRadiusKm);
+	return LocalKm.Length() - RadiusKm(CurrentDestination);
 }
 
 double ASolarFlightScene::JumpDistanceKm(ESolarDestination Target, double FlightSeconds) const
@@ -315,6 +346,8 @@ double ASolarFlightScene::JumpDistanceKm(ESolarDestination Target, double Flight
 FVector ASolarFlightScene::BodyLabelPosition(ESolarDestination Target) const
 {
 	if (Target == ESolarDestination::Moon) return Moon->GetComponentLocation();
+	if (Target == ESolarDestination::Mars) return Mars->GetComponentLocation();
+	if (Target == ESolarDestination::Venus) return Venus->GetComponentLocation();
 	return Target == ESolarDestination::Earth ? Earth->GetComponentLocation() : Saturn->GetComponentLocation();
 }
 
@@ -344,7 +377,8 @@ double ASolarFlightScene::SunVisibility() const
 		if (Separation >= Radius + SunRadius) return 1.0;
 		return FMath::SmoothStep(Radius - SunRadius, Radius + SunRadius, Separation);
 	};
-	if (CurrentDestination == ESolarDestination::Saturn) return Uncovered(SaturnKm, SaturnRadiusKm);
+	if (CurrentDestination != ESolarDestination::Earth && CurrentDestination != ESolarDestination::Moon)
+		return Uncovered(CenterKm(), RadiusKm(CurrentDestination));
 	return FMath::Min(Uncovered(EarthKm, EarthRadiusKm), Uncovered(CenterFor(ESolarDestination::Moon, CurrentTime), MoonRadiusKm));
 }
 
@@ -360,6 +394,10 @@ void ASolarFlightScene::RenderFrom(const FVector& Camera, double FlightSeconds)
 	{
 		const double Scale = Place(Saturn, Camera, -LocalKm, SaturnRadiusKm, 450000.0, 0.902);
 		Rings->SetWorldTransform(FTransform(Rings->GetComponentQuat(), Saturn->GetComponentLocation(), FVector(Scale)));
+	}
+	else if (CurrentDestination == ESolarDestination::Mars || CurrentDestination == ESolarDestination::Venus)
+	{
+		Place(CurrentDestination == ESolarDestination::Mars ? Mars.Get() : Venus.Get(), Camera, -LocalKm, RadiusKm(CurrentDestination), 450000.0);
 	}
 	else
 	{

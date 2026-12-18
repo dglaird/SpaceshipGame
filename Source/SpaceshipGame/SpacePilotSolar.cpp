@@ -40,7 +40,7 @@ void ASpacePilotPawn::CycleJumpTarget()
 	if (!SolarScene || IsInSlipSpace()) return;
 	do
 	{
-		JumpTarget = static_cast<ESolarDestination>((static_cast<uint8>(JumpTarget) + 1) % 3);
+		JumpTarget = static_cast<ESolarDestination>((static_cast<uint8>(JumpTarget) + 1) % static_cast<uint8>(ESolarDestination::Count));
 	}
 	while (JumpTarget == SolarScene->Destination());
 	bJumpArmed = false;
@@ -165,11 +165,10 @@ void ASpacePilotPawn::DrawSunFlare(UCanvas& Canvas)
 	}
 }
 
-void ASpacePilotPawn::DrawSolarInstruments(AHUD& HUD, UCanvas& Canvas, bool bMap)
+void ASpacePilotPawn::DrawSolarInstruments(AHUD& HUD, UCanvas& Canvas)
 {
 	if (!SolarScene || !GEngine) return;
 	const float W = Canvas.SizeX, H = Canvas.SizeY;
-	const FLinearColor White(0.85f, 0.94f, 1.0f);
 	const FLinearColor Blue(0.25f, 0.72f, 1.0f);
 	if (IsInSlipSpace())
 	{
@@ -181,106 +180,19 @@ void ASpacePilotPawn::DrawSolarInstruments(AHUD& HUD, UCanvas& Canvas, bool bMap
 			const double DX = FMath::Cos(A) * W * 0.75, DY = FMath::Sin(A) * H * 0.75;
 			HUD.DrawLine(W / 2 + DX * D, H / 2 + DY * D, W / 2 + DX * (D + 0.08), H / 2 + DY * (D + 0.08), Blue, 2.0f);
 		}
-		HUD.DrawText(TEXT("SLIP-SPACE"), White, W * 0.5f - 48, H * 0.42f, GEngine->GetMediumFont());
 		return;
 	}
 	DrawSunFlare(Canvas);
-	HUD.DrawRect(FLinearColor(0.015f, 0.025f, 0.05f, 0.78f), 12, 12, FMath::Min(W - 24, 545.0f), bMap ? 440 : 70);
-	const auto Label = [&HUD, &White](const FString& Text, float X, float Y) { HUD.DrawText(Text, White, X, Y, GEngine->GetSmallFont()); };
-	const FVector Km = SolarScene->PositionKm();
-	const TCHAR* Here = ASolarFlightScene::DestinationName(SolarScene->Destination());
-	const TCHAR* There = ASolarFlightScene::DestinationName(JumpTarget);
-	Label(FString::Printf(TEXT("%s   Altitude %.0f km   Range %d   Throttle %.0f%%"), Here, SolarScene->AltitudeKm(), SpeedRange, Throttle * 100), 24, 19);
-	Label(FString::Printf(TEXT("%.3f km/s   Accel %+.3f km/s²%s"), CurrentSpeed / 100000.0, SolarAcceleration,
-		bBoundary ? TEXT("   Turn toward the flight area") : TEXT("")), 24, 39);
-	Label(bJumpArmed ? FString::Printf(TEXT("Jump to %s armed   Enter: confirm"), There) :
-		FString::Printf(TEXT("[ / ]: range   M: map   N: target   J: arm %s"), There), 24, 59);
-	if (!bMap)
-	{
-		const auto* PC = Cast<APlayerController>(GetController());
-		if (PC)
-		{
-			const auto LabelBody = [&](const FString& Name, const FVector& Position)
-			{
-				FVector2D Screen;
-				if (PC->ProjectWorldLocationToScreen(Position, Screen) &&
-					Screen.X > 50 && Screen.X < W - 75 && Screen.Y > 105 && Screen.Y < H - 30)
-				{
-					HUD.DrawRect(FLinearColor(0.01f, 0.025f, 0.046f, 0.8f), Screen.X + 9, Screen.Y + 7, 56, 18);
-					Label(Name, Screen.X + 13, Screen.Y + 8);
-				}
-			};
-			LabelBody(TEXT("Sun"), SolarScene->SunLabelPosition());
-			if (SolarScene->Destination() != ESolarDestination::Saturn)
-			{
-				LabelBody(TEXT("Earth"), SolarScene->BodyLabelPosition(ESolarDestination::Earth));
-				LabelBody(TEXT("Moon"), SolarScene->BodyLabelPosition(ESolarDestination::Moon));
-			}
-			else LabelBody(TEXT("Saturn"), SolarScene->BodyLabelPosition(ESolarDestination::Saturn));
-		}
-		return;
-	}
-	Label(FString::Printf(TEXT("Sun-centered J2000    X %.0f   Y %.0f   Z %.0f km"), Km.X, Km.Y, Km.Z), 24, 91);
-	Label(FString::Printf(TEXT("Sun %.0f km    Jump to %s %.0f km"), SolarScene->SunDistanceKm(), There, SolarScene->JumpDistanceKm(JumpTarget, SolarSeconds)), 24, 111);
-	Label(TEXT("Ecliptic plane · planet markers enlarged"), 24, 133);
-	const FVector2D Origin(60, 407);
-	const double Plot = FMath::Min(W - 130, 330.0f) / 1.2e9;
-	HUD.DrawLine(25, Origin.Y, Origin.X + 1.2e9 * Plot, Origin.Y, Blue, 1.0f);
-	HUD.DrawLine(Origin.X, Origin.Y + 14, Origin.X, Origin.Y - 1.2e9 * Plot, Blue, 1.0f);
-	Label(TEXT("+X"), Origin.X + 1.2e9 * Plot, Origin.Y);
-	Label(TEXT("+Y"), Origin.X + 5, Origin.Y - 1.2e9 * Plot);
-	const auto PlotBody = [&](const FString& Name, const FVector& P, const FLinearColor& Color)
-	{
-		const float X = Origin.X + P.X * Plot, Y = Origin.Y - P.Y * Plot;
-		HUD.DrawRect(Color, X - 2, Y - 2, 5, 5);
-		Label(Name, X + 6, Y - 7);
-	};
-	PlotBody(TEXT("Sun"), FVector::ZeroVector, FLinearColor::Yellow);
-	PlotBody(TEXT("Earth / Moon"), ASolarFlightScene::EarthKm, Blue);
-	PlotBody(TEXT("Saturn"), ASolarFlightScene::SaturnKm, FLinearColor(0.9, 0.72, 0.5));
-	Label(TEXT("Moon shown with Earth at this zoom"), 24, 428);
 }
 
-FString ASpacePilotPawn::RadarText(double RangeKm) const
+void ASpacePilotPawn::RadarContacts(FVector& Position, TArray<TPair<FString, FVector>>& Contacts) const
 {
-	constexpr int32 Width = 57, Height = 21;
-	TCHAR Plot[Height][Width + 1] = {};
-	for (int32 Y = 0; Y < Height; ++Y)
+	Position = SolarScene ? SolarScene->PositionKm() : GetActorLocation() / 100000.0;
+	if (!SolarScene) return;
+	Contacts.Emplace(TEXT("Sun"), -Position);
+	for (uint8 Index = 0; Index < static_cast<uint8>(ESolarDestination::Count); ++Index)
 	{
-		for (int32 X = 0; X < Width; ++X)
-		{
-			const double Radius = FVector2D((X - Width / 2) / 25.0, (Y - Height / 2) / 10.0).Length();
-			Plot[Y][X] = FMath::Abs(Radius - 1.0) < 0.045 || FMath::Abs(Radius - 0.5) < 0.04
-				? TEXT('·') : TEXT(' ');
-		}
+		const auto Target = static_cast<ESolarDestination>(Index);
+		Contacts.Emplace(ASolarFlightScene::DestinationName(Target), SolarScene->BodyPositionKm(Target) - Position);
 	}
-	const FVector Position = SolarScene ? SolarScene->PositionKm() : GetActorLocation() / 100000.0;
-	FString Legend;
-	if (SolarScene)
-	{
-		const TCHAR* Names[] = { TEXT("Sun"), TEXT("Earth"), TEXT("Saturn"), TEXT("Moon") };
-		const TCHAR Symbols[] = { TEXT('*'), TEXT('E'), TEXT('S'), TEXT('M') };
-		for (int32 Index = 0; Index < 4; ++Index)
-		{
-			const FVector Center = Index == 0 ? FVector::ZeroVector : SolarScene->BodyPositionKm(static_cast<ESolarDestination>(Index - 1));
-			const FVector Offset = Center - Position;
-			if (Offset.Length() > RangeKm) continue;
-			const int32 X = Width / 2 + FMath::RoundToInt(25 * Offset.X / RangeKm);
-			const int32 Y = Height / 2 - FMath::RoundToInt(10 * Offset.Y / RangeKm);
-			Plot[Y][X] = Symbols[Index];
-			Legend += FString::Printf(TEXT("%c %s   "), Symbols[Index], Names[Index]);
-		}
-	}
-	Plot[Height / 2][Width / 2] = TEXT('+');
-	FString Result = FString::Printf(TEXT(" NAVIGATION RADAR                     %.0f km\n"), RangeKm);
-	for (const auto& Row : Plot) Result += FString(Row) + TEXT("\n");
-	Result += FString::Printf(TEXT(" + Ship    %s\n X %.0f    Y %.0f    Z %.0f km\n"), *Legend, Position.X, Position.Y, Position.Z);
-	if (SolarScene)
-	{
-		Result += FString::Printf(TEXT(" %s  >  %s   %.0f km   %s"),
-			ASolarFlightScene::DestinationName(SolarScene->Destination()), ASolarFlightScene::DestinationName(JumpTarget),
-			SolarScene->JumpDistanceKm(JumpTarget, SolarSeconds), IsInSlipSpace() ? TEXT("JUMPING") :
-			bJumpArmed ? TEXT("ARMED") : TEXT("READY"));
-	}
-	return Result;
 }

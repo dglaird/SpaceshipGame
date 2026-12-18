@@ -70,6 +70,35 @@ class SimulatorTests(unittest.TestCase):
         with patch('simulator.time.monotonic', return_value=20):
             self.assertEqual(ship.snapshot(), state)
 
+    def test_chase_default_lamps_and_red_button_jump(self):
+        ship = Ship()
+        with patch('simulator.time.monotonic', return_value=100):
+            ship.start_travel(False)
+        for step in range(10):
+            with patch('simulator.time.monotonic', return_value=100 + step * .75):
+                frame = ship.snapshot()['travel']
+                self.assertEqual(frame['panel1'], [i == step % 5 for i in range(5)])
+        with patch('simulator.time.monotonic', return_value=108):
+            for index in range(5):
+                ship.travel_input('panel1', index)
+        with patch('simulator.time.monotonic', return_value=111):
+            ship.snapshot()
+            ship.control_press('P6 Large Button')
+            ship.control_press('P2 Button 1_2')
+            self.assertTrue(ship.snapshot()['travel']['lamp_outputs']['P2 Light 2'])
+            ship.control_press('P2 Button 2_2')
+            self.assertFalse(ship.snapshot()['travel']['lamp_outputs']['P2 Light 2'])
+            ship.control_level('P1 Rocker 1', False, True)
+            self.assertFalse(ship.snapshot()['travel']['lamp_outputs']['P1 Light 1'])
+            ship.navigation('next_target')
+            ship.navigation('next_target')
+            self.assertEqual(ship.snapshot()['travel']['jump_target'], 'Mars')
+            ship.navigation('select_jump')
+            ship.control_press('P6 Large Button')
+            self.assertEqual(ship.snapshot()['travel']['jump_state'], 'jumping')
+        with patch('simulator.time.monotonic', return_value=114):
+            self.assertEqual(ship.snapshot()['travel']['location'], 'Mars')
+
     def test_state_and_validation(self):
         ship = Ship()
         ship.update(dict(reactor=120, throttle=-1))
