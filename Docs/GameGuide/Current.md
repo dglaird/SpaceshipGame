@@ -56,7 +56,7 @@ flowchart LR
     F --> G[Flight]
 ~~~
 
-1. **Standby.** Dashboard lights and screens are dark, and gameplay inputs are disarmed. Controllers can remain USB-powered to receive commands with outputs inactive. Actual electrical power-off is a separate hardware requirement for the controllers and the HDMI screen.
+1. **Standby.** With the dashboard powered and no game or simulator connected, the controllers run their standalone test behaviors. When the host connects, it takes over the lights and screens and disarms gameplay inputs until the appropriate launch step. Actual electrical power-off remains a separate hardware requirement for the controllers and the HDMI screen.
 2. **Game selection.** Starting selection on the main computer wakes only the 2.4-inch dashboard screen and shows **Game Selection**. The TV can show the parked ship and closed doors.
 3. **Initiate Launch Sequence.** When game and crew selection is confirmed, the 2.4-inch OLED shows **Initiate Launch Sequence**. Start slow flashing on the leftmost Panel 1 22 mm light immediately. Start the other four at 0.5, 1.0, 1.5 and 2.0 seconds. Capture each debounced rocker position when the sequence starts. A change in either direction counts once for that station. The suggested acknowledgment is to stop flashing and hold that station's light steady when accepted. A suggested rule is to accept flips in any order after sequence entry, even if the corresponding flash has yet to begin.
 4. **Booting Up.** After all five stations are accepted, run a short coordinated pulse or chase across the dashboard lights. Show **Booting Up** on the 2.4-inch OLED. Let screens and lights settle to their in-game states afterward.
@@ -72,7 +72,7 @@ flowchart LR
 | 4 | Flight controls. Panel 5 throttle and speed OLED and indicators wake. |
 | 5 | Launch station. Panel 6 indicators wake. Arm the red button after boot. |
 
-The big red switch reports through ESP32_4 D23 (GPIO23). Panel 5 Button 2 uses RX2 (GPIO16) and Button 3 uses TX2 (GPIO17). Its lamp is controlled by ESP32_3 D27. Gameplay firmware will use the game state to drive that lamp in place of the small Panel 6 button's bench-test behavior.
+The big red switch reports through ESP32_4 D23 (GPIO23). Panel 5 Button 2 uses RX2 (GPIO16) and Button 3 uses TX2 (GPIO17). Its lamp is controlled by ESP32_3 D27. While the host is connected, it drives that lamp independently of the small Panel 6 button. In standalone mode Button 4 toggles both its small lamp and the red lamp.
 
 ## HDMI resolution and standby
 
@@ -95,7 +95,7 @@ flowchart LR
     S[Python simulator] -. same protocol .-> U
 ~~~
 
-ESP32s report input edges and analog values. Unreal owns launch state, flight telemetry and commanded dashboard outputs. The Python simulator can stand in for Unreal during bench tests. Reconnect with a current state snapshot and current rocker positions. Skip replay of old presses. Validate startup output levels, reset behavior and loss of communication before enabling the lamps.
+ESP32s report physical input levels, press counts and analog values using stable IDs. Unreal owns launch state, flight telemetry and commanded dashboard outputs. Each explicit lamp frame controls individual outputs independently of local input mappings. Future ship-state control overrides and effects are implemented on the host. See [dual-mode firmware](../CockpitFirmware.md) for the protocol and three-second standalone fallback. The Python simulator can stand in for Unreal during bench tests. Reconnect with a current state snapshot and current rocker positions. Skip replay of old presses. Validate startup output levels, reset behavior and loss of communication before enabling the lamps.
 
 Keep the v0.0.11 joystick fix and ESP32 work off the Unreal game thread. Bound display refresh and serial traffic. Verify cold boot, every launch step, a premature red-button press, display and board reconnects, and a sustained flight with the physical hardware attached. Use v0.0.11 as the benchmark for the recurring freezes.
 

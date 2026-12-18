@@ -108,7 +108,7 @@ void gauge(const char *label, int value, int x) {
   if (filled < 132) lcd->fillRect(x + filled, 138, 132 - filled, 10, CARD);
 }
 
-bool cockpitVisible = false;
+bool cockpitVisible = true;
 double radarRangeKm = 0;
 
 void drawPage() {
@@ -187,7 +187,7 @@ void drawPage() {
 void hello() {
   JsonDocument msg; msg["v"] = 1; msg["type"] = "hello";
   msg["board"] = "ESP32_SYSTEMS"; msg["name"] = DEVICE_NAME;
-  msg["uid"] = hardwareId; msg["fw"] = "systems_2.3";
+  msg["uid"] = hardwareId; msg["fw"] = "systems_2.4";
   msg["touch"] = isCapacitive ? "GT911 capacitive" : (calibrated ? "XPT2046 calibrated" : "XPT2046 needs calibration");
   msg["caps"].to<JsonArray>().add("systems");
   serializeJson(msg, Serial); Serial.println();
@@ -273,7 +273,7 @@ void setup() {
   uint8_t address = TOUCH_VARIANT == 2 ? 0 : probeCapacitive();
   isCapacitive = TOUCH_VARIANT == 1 || address != 0;
   lcd = new ShipDisplay(isCapacitive, address ? address : 0x5D);
-  lcd->init(); lcd->setRotation(SCREEN_ROTATION); lcd->setBrightness(0);
+  lcd->init(); lcd->setRotation(SCREEN_ROTATION); lcd->setBrightness(180);
   storage.begin("ship-touch", false);
   if (!isCapacitive) {
     uint16_t data[8];
@@ -319,7 +319,14 @@ void loop() {
     }
   }
   touchHeld = touched;
-  if (usbLinked && millis() - lastState > 3000) { usbLinked = false; cockpitVisible = false; lcd->setBrightness(0); layoutDirty = page == "navigation"; lastEvent = "LINK LOST - reconnect computer"; dirty = true; }
+  if (usbLinked && millis() - lastState > 3000) { usbLinked = false; cockpitVisible = true; lcd->setBrightness(180);
+    throttle = speed = stickX = stickY = stickTwist = stickSlider = 0;
+    alarmActive = commsAcknowledged = solar = boundary = false;
+    speedKm = acceleration = altitude = sunDistance = jumpDistance = radarRangeKm = 0;
+    coordX = coordY = coordZ = 0; speedRange = 1;
+    location = jumpTarget = jumpState = "";
+    message = "STANDALONE"; lastEvent = "Waiting for computer";
+    dirty = layoutDirty = true; }
   static unsigned long lastSecond = 0;
   if (millis() - lastSecond >= 1000) { lastSecond = millis(); if (page == "diagnostics") dirty = true; }
   if (colorTestUntil && (long)(millis() - colorTestUntil) >= 0) { colorTestUntil = 0; dirty = layoutDirty = true; }

@@ -9,6 +9,8 @@ static void send(JsonDocument &packet) {
 
 bool screenFound = false;
 bool online = false;
+bool explicitLampFrame = false;
+bool localLamps[sizeof(outputs) / sizeof(outputs[0])] = {};
 bool lampCommand = false;
 int throttle = 0;
 double speedKm = 0;
@@ -30,16 +32,48 @@ void hello() {
   JsonDocument packet;
   packet["type"] = "hello";
   packet["name"] = NAME;
-  packet["fw"] = "cockpit_flight_010";
+  packet["fw"] = "cockpit_dual_011";
   char uid[17];
   snprintf(uid, sizeof(uid), "%012llX", (unsigned long long)ESP.getEfuseMac());
   packet["uid"] = uid;
   JsonArray caps = packet["caps"].to<JsonArray>();
   caps.add(ROLE);
+  caps.add("standalone");
+  packet["mode"] = online ? "host" : "standalone";
 #if BENCH_BOARD == 2
   caps.add("lamp");
 #endif
   send(packet);
+}
+
+// Local test behavior is used only while no host is sending command frames.
+void standalonePress(unsigned inputIndex) {
+#if BENCH_BOARD == 2
+  if (inputIndex == 0) {
+    const bool on = !localLamps[1];
+    for (unsigned i = 1; i < sizeof(outputs) / sizeof(outputs[0]); ++i) localLamps[i] = on;
+  }
+#elif BENCH_BOARD == 3
+  if (inputIndex >= 1 && inputIndex <= 4) {
+    const unsigned lamp = inputIndex + 1;
+    localLamps[lamp] = !localLamps[lamp];
+    if (inputIndex == 4) localLamps[6] = localLamps[lamp];
+  }
+#elif BENCH_BOARD == 4
+  const unsigned lamp = inputIndex < 8 ? inputIndex % 4 : esp_random() % 4;
+  localLamps[lamp] = !localLamps[lamp];
+#endif
+}
+
+bool standaloneOutput(unsigned index) {
+#if BENCH_BOARD == 1
+  return inputs[outputs[index].source].on;
+#elif BENCH_BOARD == 2
+  if (index == 0) return inputs[1].on;
+#elif BENCH_BOARD == 3
+  if (index < 2) return inputs[0].on;
+#endif
+  return localLamps[index];
 }
 
 void updateOutputs() {
@@ -65,9 +99,9 @@ void updateOutputs() {
 #endif
     }
 #endif
+    if (explicitLampFrame) on = lampOutputs[output.label] | false;
+    output.on = online ? on : standaloneOutput(index);
     ++index;
-    if (lampOutputs[output.label].is<bool>()) on = lampOutputs[output.label].as<bool>();
-    output.on = online && on;
     digitalWrite(output.pin, output.on ? HIGH : LOW);
   }
 }
@@ -76,6 +110,7 @@ void report() {
   JsonDocument packet;
   packet["type"] = "bench";
   packet["screen"] = screenFound;
+  packet["mode"] = online ? "host" : "standalone";
   for (const auto &input : inputs) {
     packet["inputs"][input.label] = input.on;
     packet["presses"][input.label] = input.presses;
@@ -88,7 +123,7 @@ void report() {
 void showScreen() {
 #if BENCH_SCREEN
   if (!screenFound) return;
-  const bool visible = online && (
+  const bool visible = !online || (
 #if BENCH_BOARD == 1
     !message.isEmpty()
 #elif BENCH_BOARD == 2
@@ -101,6 +136,32 @@ void showScreen() {
   if (!visible) return;
   screen.clearBuffer();
   screen.setFont(u8g2_font_6x10_tf);
+  if (!online) {
+    char line[24];
+#if BENCH_BOARD == 1
+    screen.drawStr(0, 9, "PANEL 1 ROCKERS");
+    for (unsigned i = 0; i < 5; ++i) {
+      snprintf(line, sizeof(line), "Rocker %u: %s", i + 1, inputs[i].on ? "ON" : "OFF");
+      screen.drawStr(0, 21 + i * 10, line);
+    }
+#elif BENCH_BOARD == 2
+    screen.drawStr(0, 10, "PANEL 5 ADC 0-4095");
+    snprintf(line, sizeof(line), "Dial     %u", analogs[2].value);
+    screen.drawStr(0, 26, line);
+    snprintf(line, sizeof(line), "Slider 1 %u", analogs[0].value);
+    screen.drawStr(0, 42, line);
+    snprintf(line, sizeof(line), "Slider 2 %u", analogs[1].value);
+    screen.drawStr(0, 58, line);
+#else
+    screen.drawStr(0, 10, "PANEL 4 ADC 0-4095");
+    snprintf(line, sizeof(line), "Dial %u", analogs[0].value);
+    screen.drawStr(0, 30, line);
+    snprintf(line, sizeof(line), "Lights %s", inputs[0].on ? "ON" : "OFF");
+    screen.drawStr(0, 50, line);
+#endif
+    screen.sendBuffer();
+    return;
+  }
 #if BENCH_BOARD == 1
   String text = message;
   if (!action.isEmpty()) text += " | " + action;
@@ -158,7 +219,8 @@ void handleLine(const char *line) {
   for (unsigned i = 0; i < 5; ++i) panel1[i] = packet["panel1"][i] | false;
 #endif
   lampOutputs.clear();
-  if (packet["lamp_outputs"].is<JsonObject>()) lampOutputs.set(packet["lamp_outputs"]);
+  explicitLampFrame = packet["lamp_outputs"].is<JsonObject>();
+  if (explicitLampFrame) lampOutputs.set(packet["lamp_outputs"]);
   const bool newBoot = packet["booting"] | false;
   if (newBoot && !booting) bootStarted = millis();
   booting = newBoot;
@@ -166,6 +228,9 @@ void handleLine(const char *line) {
   shields = packet["shields"] | 100;
   stations = packet["stations"] | 0U;
   dashboard = packet["dashboard"] | true;
+  if (!online) {
+    for (bool &on : localLamps) on = false;
+  }
   online = true;
   lastDisplay = millis();
   updateOutputs();
@@ -173,13 +238,13 @@ void handleLine(const char *line) {
   ack["type"] = "ack";
 #if BENCH_BOARD == 2
   ack["id"] = "panel_5_1in_screen_1";
-  ack["lamp_on"] = lampCommand;
+  ack["lamp_on"] = outputs[0].on;
 #endif
   send(ack);
 }
 
 void readSerial() {
-  static char line[1024];
+  static char line[2048];
   static size_t length = 0;
   static bool discard = false;
   for (int i = 0; i < 256 && Serial.available(); ++i) {
@@ -246,7 +311,10 @@ void loop() {
     }
     if (raw != input.on && now - input.since >= 30) {
       input.on = raw;
-      if (raw) ++input.presses;
+      if (raw) {
+        ++input.presses;
+        if (!online) standalonePress(&input - inputs);
+      }
       changed = true;
 #if BENCH_BOARD == 2
       if (&input == &inputs[0] && raw) {
@@ -266,7 +334,12 @@ void loop() {
 #endif
     }
   }
-  if (online && now - lastDisplay >= 3000) online = false;
+  if (online && now - lastDisplay >= 3000) {
+    online = false;
+    explicitLampFrame = false;
+    lampOutputs.clear();
+    changed = true;
+  }
   updateOutputs();
   if (changed || now - lastReport >= 200) {
     for (auto &analog : analogs) {

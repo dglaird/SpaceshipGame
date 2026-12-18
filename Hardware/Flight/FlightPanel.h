@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include <array>
 #include <ArduinoJson.h>
+#include <esp_random.h>
 
 #if BENCH_SCREEN
 #include <Wire.h>
