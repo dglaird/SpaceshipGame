@@ -47,14 +47,14 @@ void ASpaceshipHUD::BeginLaunch()
 		FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Json), TravelCatalog);
 	}
 	const TSharedPtr<FJsonObject>* Modes = nullptr;
-	const TSharedPtr<FJsonObject>* MainTravel = nullptr;
+	const TSharedPtr<FJsonObject>* FreeFly = nullptr;
 	if (!TravelCatalog || !TravelCatalog->TryGetObjectField(TEXT("game_modes"), Modes) ||
-		!(*Modes)->TryGetObjectField(TEXT("main_travel"), MainTravel) ||
-		!(*MainTravel)->HasTypedField<EJson::Object>(TEXT("scheduler")) ||
+		!(*Modes)->TryGetObjectField(TEXT("free_fly"), FreeFly) ||
+		!(*FreeFly)->HasTypedField<EJson::Object>(TEXT("scheduler")) ||
 		!TravelCatalog->HasTypedField<EJson::Array>(TEXT("states")))
 	{
 		TravelCatalog.Reset();
-		UE_LOG(LogTemp, Warning, TEXT("Main Travel could not load ShipStates.json."));
+		UE_LOG(LogTemp, Warning, TEXT("Free Fly could not load ShipStates.json."));
 	}
 	LaunchStations = 0;
 	DefaultLamps.Reset();
@@ -118,7 +118,6 @@ double ASpaceshipHUD::RadarRangeKm() const
 
 bool ASpaceshipHUD::IsCoPilotLampOn() const
 {
-	if (!bMainTravel) return bLampOn;
 	if (!TravelIssue || !IsFlying()) return false;
 	const auto& Effects = TravelIssue->GetObjectField(TEXT("initial_ship_updates"))->GetArrayField(TEXT("effects"));
 	const auto Effect = Effects[0]->AsObject();
@@ -139,7 +138,7 @@ void ASpaceshipHUD::WriteDashboard(FJsonObject& State) const
 	}
 	if (IsFlying())
 	{
-		Message = bMainTravel ? TravelStatus : TEXT("All Systems Normal");
+		Message = TravelStatus;
 	}
 	State.SetStringField(TEXT("message"), Message);
 	State.SetStringField(TEXT("action"), TravelIssue ? TravelIssue->GetStringField(TEXT("required_action_text")) : FString());
@@ -186,7 +185,7 @@ void ASpaceshipHUD::TickTravel(double Time)
 	}
 	if (Time >= TravelMessageUntil) TravelStatus = TEXT("All Systems Normal");
 	if (!TravelCatalog || Crew.Num() < 2 || Time < NextPrompt || Time < TravelCooldownUntil || Time < TravelMessageUntil) return;
-	const auto Scheduler = TravelCatalog->GetObjectField(TEXT("game_modes"))->GetObjectField(TEXT("main_travel"))->GetObjectField(TEXT("scheduler"));
+	const auto Scheduler = TravelCatalog->GetObjectField(TEXT("game_modes"))->GetObjectField(TEXT("free_fly"))->GetObjectField(TEXT("scheduler"));
 	NextPrompt = Time + Scheduler->GetNumberField(TEXT("check_interval_seconds"));
 	if (FMath::FRand() >= Scheduler->GetNumberField(TEXT("chance_per_check"))) return;
 	for (const auto& Entry : TravelCatalog->GetArrayField(TEXT("states")))
@@ -195,7 +194,7 @@ void ASpaceshipHUD::TickTravel(double Time)
 		// The release implements the relay task's output and action handlers.
 		if (!Issue || Issue->GetStringField(TEXT("id")) != TEXT("signal_relay_reset_copilot_2_easy") || !SupportsRelay(*Issue)) continue;
 		const auto& Modes = Issue->GetArrayField(TEXT("game_modes"));
-		if (!Modes.ContainsByPredicate([](const auto& Mode) { return Mode->AsString() == TEXT("main_travel"); })) continue;
+		if (!Modes.ContainsByPredicate([](const auto& Mode) { return Mode->AsString() == TEXT("free_fly"); })) continue;
 		const auto CrewRule = Issue->GetObjectField(TEXT("crew_requirements"))->GetObjectField(TEXT("co_pilot"));
 		const int32 MinimumAge = CrewRule->GetIntegerField(TEXT("minimum_age_years"));
 		const FString Level = CrewRule->GetStringField(TEXT("difficulty_at_minimum_age"));
@@ -241,7 +240,7 @@ void ASpaceshipHUD::PressCockpitControl(const FString& Id)
 		Toggle(TEXT("P6 Light ") + Id.Right(1));
 	else if (Id == TEXT("P5 Button 1"))
 	{
-		if (TravelIssue || (!bMainTravel && bLampOn)) PressCoPilotButton();
+		if (TravelIssue) PressCoPilotButton();
 		else
 		{
 			const bool bOn = !DefaultLamps.FindRef(TEXT("P3 Light 1"));
@@ -323,7 +322,7 @@ void ASpaceshipHUD::WriteLampOutputs(FJsonObject& State) const
 				if (Effect == TEXT("launch_indicator")) bOn = PromptLights.IsValidIndex(Index) && PromptLights[Index]->AsBool();
 				else if (Effect == TEXT("launch_lamp")) bOn = State.GetBoolField(TEXT("red_lamp"));
 				else if (bBoot) bOn = FMath::Fmod(Elapsed + LampIndex * 0.11, 0.7) < 0.32;
-				else if (Effect == TEXT("relay")) bOn = IsFlying() && (TravelIssue || (!bMainTravel && bLampOn) ? IsCoPilotLampOn() : VirtualSwitches.FindRef(TEXT("P5 Rocker 1")));
+				else if (Effect == TEXT("relay")) bOn = IsFlying() && (TravelIssue ? IsCoPilotLampOn() : VirtualSwitches.FindRef(TEXT("P5 Rocker 1")));
 				else if (Effect == TEXT("station"))
 				{
 					const FString Id = Control->GetStringField(TEXT("id"));

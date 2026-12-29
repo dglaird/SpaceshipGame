@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
-  "catalog_version": "0.2",
+  "catalog_version": "0.3",
   "game_modes": {
-    "main_travel": {
-      "name": "Main Travel",
+    "free_fly": {
+      "name": "Free Fly",
       "status_display_id": "panel_6_2in_screen_1",
       "normal_state_id": "all_systems_normal",
       "scheduler": {
@@ -103,7 +103,7 @@
         }
       },
       "game_modes": [
-        "main_travel"
+        "free_fly"
       ]
     }
   ]

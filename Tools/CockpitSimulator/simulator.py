@@ -181,7 +181,7 @@ class Ship:
                 if t['stations'] == 31:
                     t.update(phase='boot', entered=now, message='Booting Up')
             elif role == 'panel4' and control == 'launch' and t['phase'] == 'ready':
-                settings = self.catalog['game_modes']['main_travel']['scheduler']
+                settings = self.catalog['game_modes']['free_fly']['scheduler']
                 t.update(phase='flight', message='All Systems Normal',
                          next_check=now + settings['grace_seconds_from_flight_enabled'])
             elif role == 'panel4' and control == 'launch' and t['phase'] == 'flight' and t['jump_state'] == 'armed':
@@ -265,12 +265,12 @@ class Ship:
                          cooldown=now + issue['activation']['cooldown_seconds'])
             if now >= t['restored_until'] and not t['issue']:
                 t['message'] = 'All Systems Normal'
-            settings = self.catalog['game_modes']['main_travel']['scheduler']
+            settings = self.catalog['game_modes']['free_fly']['scheduler']
             if t['copilot'] and not t['issue'] and now >= max(t['next_check'], t['cooldown'], t['restored_until']):
                 t['next_check'] = now + settings['check_interval_seconds']
                 if random.random() < settings['chance_per_check']:
                     issue = next((s for s in self.catalog['states'] if s['id'] == 'signal_relay_reset_copilot_2_easy'
-                                  and 'main_travel' in s['game_modes']), None)
+                                  and 'free_fly' in s['game_modes']), None)
                     if issue:
                         requirement = issue['crew_requirements']['co_pilot']
                         if requirement['minimum_age_years'] <= 2 and requirement['difficulty_at_minimum_age'] == 'easy':
@@ -661,7 +661,7 @@ def handler_for(app):
                     elif action in ('next_target', 'select_jump', 'confirm_jump'):
                         app.ship.navigation(action)
                     else:
-                        raise ValueError('Unknown Main Travel action')
+                        raise ValueError('Unknown Free Fly action')
                 elif self.path == '/rename':
                     app.rename(body.get('role'), body.get('name'))
                 elif self.path == '/connect':

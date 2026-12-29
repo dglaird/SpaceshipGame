@@ -25,7 +25,7 @@ public:
 	bool IsFlying() const { return ActiveRun.IsValid() && Door >= 1.0f; }
 	bool IsCoPilotLampOn() const;
 	bool IsDesktopCockpit() const { return bDesktopCockpit; }
-	bool UsesMainTravelControls() const { return bMainTravel && IsFlying(); }
+	bool UsesFreeFlyControls() const { return IsFlying(); }
 	void CockpitRocker(int32 Index);
 	void CockpitLaunch();
 	void WriteDashboard(FJsonObject& State) const;
@@ -84,7 +84,6 @@ private:
 	bool bDesktopCockpit = false;
 	TSharedPtr<FJsonObject> TravelCatalog, TravelIssue;
 	FString TravelStatus;
-	bool bMainTravel = false;
 	bool bSelectingGame = false;
 	enum class ELaunchPhase { Idle, Rockers, Boot, Ready, Opening };
 	ELaunchPhase LaunchPhase = ELaunchPhase::Idle;
@@ -102,8 +101,6 @@ private:
 	FString Status;
 	bool bParentUnlocked = false;
 	bool bPendingCockpit = false;
-	bool bSolarMission = false;
-	bool bLampOn = false;
 	bool bStorageReady = false;
 	double NextPinAttempt = 0.0;
 	double FlightStarted = 0.0;

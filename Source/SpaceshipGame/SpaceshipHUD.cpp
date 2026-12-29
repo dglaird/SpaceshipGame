@@ -353,9 +353,8 @@ void ASpaceshipHUD::ShowMenu()
 		else if (GEngine && GEngine->GameViewport) GEngine->GameViewport->AddViewportWidgetContent(Overlay.ToSharedRef(), 10);
 	}
 	Overlay->SetVisibility(EVisibility::Visible);
-	bMainTravel = bSelectingGame = false;
+	bSelectingGame = false;
 	LaunchPhase = ELaunchPhase::Idle;
-	bSolarMission = false;
 	DefaultLamps.Reset();
 	Crew.Reset();
 	Difficulty.Reset();
@@ -392,7 +391,7 @@ void ASpaceshipHUD::ShowSelection()
 	if (Slot == 1)
 	{
 		Button(TEXT("Fly Solo"), [this] { ShowOptions(); });
-		Button(TEXT("Quick Start · Solo"), [this] { StartFlight(); });
+		Button(TEXT("Quick Start · Solo"), [this] { BeginLaunch(); });
 	}
 	if (Slot == 2) Button(TEXT("Launch with Two"), [this] { ShowOptions(); });
 	if (Slot > 0) Button(TEXT("Back"), [this] { Crew.Pop(); Difficulty.Pop(); ShowSelection(); });
@@ -511,18 +510,14 @@ void ASpaceshipHUD::AddProfileGrid(bool bManage)
 void ASpaceshipHUD::ShowOptions()
 {
 	bSelectingGame = true;
-	Heading(TEXT("Flight setup"), bMainTravel ? TEXT("Main Travel") : TEXT("Free Fly"));
-	Button(bMainTravel ? TEXT("Mode · Main Travel  ›") : TEXT("Mode · Free Fly  ›"),
-		[this] { bMainTravel = !bMainTravel; if (bMainTravel) bSolarMission = true; ShowOptions(); });
+	Heading(TEXT("Flight setup"), TEXT("Free Fly · Solar System"));
 	CrewStatus(INDEX_NONE);
-	Button(bSolarMission ? TEXT("Destination · Solar System  ›") : TEXT("Destination · Test  ›"),
-		[this] { bSolarMission = !bSolarMission; ShowOptions(); });
 	for (int32 Seat = 0; Seat < Crew.Num(); ++Seat)
 	{
 		Button(FString::Printf(TEXT("%s · %s · %s  ›"), Roles[Seat], *Crew[Seat]->GetStringField(TEXT("name")), Levels[Difficulty[Seat]]),
 			[this, Seat] { Difficulty[Seat] = (Difficulty[Seat] + 1) % 3; ShowOptions(); }, !DifficultyLocked(*Crew[Seat], Seat));
 	}
-	Button(TEXT("Launch flight"), [this] { if (bMainTravel) BeginLaunch(); else StartFlight(); }, true, true);
+	Button(TEXT("Launch flight"), [this] { BeginLaunch(); }, true, true);
 	Button(TEXT("Change crew"), [this] { ShowMenu(); });
 }
 
@@ -707,8 +702,8 @@ void ASpaceshipHUD::StartFlight()
 	FString Version;
 	GConfig->GetString(TEXT("/Script/EngineSettings.GeneralProjectSettings"), TEXT("ProjectVersion"), Version, GGameIni);
 	ActiveRun->SetStringField(TEXT("version"), Version);
-	ActiveRun->SetStringField(TEXT("mode"), bMainTravel ? TEXT("Main Travel") : TEXT("Free Fly"));
-	ActiveRun->SetStringField(TEXT("mission"), bSolarMission ? TEXT("Solar System") : TEXT("Test"));
+	ActiveRun->SetStringField(TEXT("mode"), TEXT("Free Fly"));
+	ActiveRun->SetStringField(TEXT("mission"), TEXT("Solar System"));
 	ActiveRun->SetStringField(TEXT("map"), GetWorld()->GetMapName());
 	ActiveRun->SetStringField(TEXT("outcome"), TEXT("In progress"));
 	TArray<TSharedPtr<FJsonValue>> Seats;
@@ -750,14 +745,14 @@ void ASpaceshipHUD::StartFlight()
 	FlightStarted = FPlatformTime::Seconds();
 	NextPrompt = FlightStarted + FMath::FRandRange(3.0f, 7.0f);
 	Prompts = Answers = 0;
-	bParentUnlocked = bLampOn = false;
+	bParentUnlocked = false;
 	Door = 0.0f;
 	if (APlayerController* PC = GetOwningPlayerController())
 	{
 		if (auto* Ship = Cast<ASpacePilotPawn>(PC->GetPawn()))
 		{
 			const auto Pilot = Seats[0]->AsObject();
-			Ship->PrepareCrewFlight(Pilot->GetNumberField(TEXT("turn_rate_multiplier")), Pilot->GetNumberField(TEXT("stability_assist")), bSolarMission);
+			Ship->PrepareCrewFlight(Pilot->GetNumberField(TEXT("turn_rate_multiplier")), Pilot->GetNumberField(TEXT("stability_assist")), true);
 		}
 		PC->bShowMouseCursor = false;
 		PC->SetInputMode(FInputModeGameOnly());
@@ -786,7 +781,6 @@ void ASpaceshipHUD::FinishFlight()
 	TravelIssue.Reset();
 	LaunchPhase = ELaunchPhase::Idle;
 	bSelectingGame = false;
-	bLampOn = false;
 	Door = 0.0f;
 	if (auto* PC = GetOwningPlayerController())
 	{
@@ -796,31 +790,20 @@ void ASpaceshipHUD::FinishFlight()
 	}
 	Overlay->SetVisibility(EVisibility::Visible);
 	Heading(TEXT("Flight complete"), FString::Printf(TEXT("Flight time: %.0f seconds   ·   Co-Pilot prompts answered: %d"), Seconds, Answers));
-	Button(TEXT("Fly again"), [this] { if (bMainTravel) BeginLaunch(); else StartFlight(); });
+	Button(TEXT("Fly again"), [this] { BeginLaunch(); });
 	Button(TEXT("Return to hangar"), [this] { ShowMenu(); });
 }
 
 void ASpaceshipHUD::PressCoPilotButton()
 {
-	if (bMainTravel)
-	{
-		if (!TravelIssue || !IsFlying()) return;
-		++Answers;
-		const auto Success = TravelIssue->GetObjectField(TEXT("resolution"))->GetObjectField(TEXT("success"));
-		TravelStatus = Success->GetStringField(TEXT("message"));
-		const double Time = FPlatformTime::Seconds();
-		TravelMessageUntil = Time + Success->GetNumberField(TEXT("message_seconds"));
-		TravelCooldownUntil = Time + TravelIssue->GetObjectField(TEXT("activation"))->GetNumberField(TEXT("cooldown_seconds"));
-		TravelIssue.Reset();
-		return;
-	}
-	if (ActiveRun && Crew.Num() >= 2 && bLampOn)
-	{
-		++Answers;
-		bLampOn = false;
-		const double Multiplier = ActiveRun->GetArrayField(TEXT("seats"))[1]->AsObject()->GetNumberField(TEXT("prompt_interval_multiplier"));
-		NextPrompt = FPlatformTime::Seconds() + FMath::FRandRange(3.0f, 8.0f) * Multiplier;
-	}
+	if (!TravelIssue || !IsFlying()) return;
+	++Answers;
+	const auto Success = TravelIssue->GetObjectField(TEXT("resolution"))->GetObjectField(TEXT("success"));
+	TravelStatus = Success->GetStringField(TEXT("message"));
+	const double Time = FPlatformTime::Seconds();
+	TravelMessageUntil = Time + Success->GetNumberField(TEXT("message_seconds"));
+	TravelCooldownUntil = Time + TravelIssue->GetObjectField(TEXT("activation"))->GetNumberField(TEXT("cooldown_seconds"));
+	TravelIssue.Reset();
 }
 
 void ASpaceshipHUD::Tick(float DeltaSeconds)
@@ -863,33 +846,15 @@ void ASpaceshipHUD::Tick(float DeltaSeconds)
 	}
 	const bool bWasFlying = IsFlying();
 	Door = FMath::Min(1.0f, Door + DeltaSeconds * 0.7f);
-	if (bMainTravel)
+	if (IsFlying() && !bWasFlying)
 	{
-		if (IsFlying() && !bWasFlying)
-		{
-			double GraceSeconds = 15;
-			if (TravelCatalog) TravelCatalog->GetObjectField(TEXT("game_modes"))->GetObjectField(TEXT("main_travel"))
-				->GetObjectField(TEXT("scheduler"))->TryGetNumberField(TEXT("grace_seconds_from_flight_enabled"), GraceSeconds);
-			NextPrompt = FPlatformTime::Seconds() + GraceSeconds;
-			LaunchPhase = ELaunchPhase::Idle;
-		}
-		if (IsFlying()) TickTravel(FPlatformTime::Seconds());
-		return;
+		double GraceSeconds = 15;
+		if (TravelCatalog) TravelCatalog->GetObjectField(TEXT("game_modes"))->GetObjectField(TEXT("free_fly"))
+			->GetObjectField(TEXT("scheduler"))->TryGetNumberField(TEXT("grace_seconds_from_flight_enabled"), GraceSeconds);
+		NextPrompt = FPlatformTime::Seconds() + GraceSeconds;
+		LaunchPhase = ELaunchPhase::Idle;
 	}
-	if (Crew.Num() < 2) return;
-	const double Time = FPlatformTime::Seconds();
-	if (!bLampOn && Time >= NextPrompt)
-	{
-		bLampOn = true;
-		++Prompts;
-		const double Timeout = ActiveRun->GetArrayField(TEXT("seats"))[1]->AsObject()->GetNumberField(TEXT("prompt_timeout_seconds"));
-		PromptDeadline = Timeout > 0 ? Time + Timeout : 0;
-	}
-	else if (bLampOn && PromptDeadline > 0 && Time >= PromptDeadline)
-	{
-		bLampOn = false;
-		NextPrompt = Time + FMath::FRandRange(3.0f, 8.0f);
-	}
+	if (IsFlying()) TickTravel(FPlatformTime::Seconds());
 }
 
 void ASpaceshipHUD::DrawHUD()

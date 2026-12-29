@@ -1,16 +1,16 @@
-# Main Travel
+# Free Fly
 
-**Concept draft · Catalog v0.2**
+**Concept draft · Catalog v0.3**
 
-Main Travel keeps open-ended flight. The pilot flies and the co-pilot helps keep the ship running. After the launch sequence, indicators settle to their ordinary states. The Main Travel baseline leaves indicators dark unless a specific function calls for one. Start the first 15 seconds of free flight when flight controls are enabled, then begin considering issues.
+Free Fly keeps open-ended flight. The pilot flies and the co-pilot helps keep the ship running. After the launch sequence, indicators settle to their ordinary states. The Free Fly baseline leaves indicators dark unless a specific function calls for one. Start the first 15 seconds of free flight when flight controls are enabled, then begin considering issues.
 
 The Panel 6 2.4-inch OLED carries the crew's current message from Game Selection through boot and launch. In flight, it shows All Systems Normal or the highest-priority active issue and its next action. For multiple issues of equal severity, show the oldest first, with a count of other open issues when space permits. After a brief success message, show the next issue or All Systems Normal. Wrap the text to fit the display.
 
 ## The shared ship-state catalog
 
-The catalog is shared across game modes. Mode-specific settings such as the Main Travel scheduler live under the game mode ID. Each state has its own game modes field. Filter by the current mode before checking crew eligibility or activating a state, whether activation is random or event-driven. All Systems Normal applies in every mode. Signal Relay Reset applies only in Main Travel.
+The catalog is shared across game modes. Mode-specific settings such as the Free Fly scheduler live under the game mode ID. Each state has its own game modes field. Filter by the current mode before checking crew eligibility or activating a state, whether activation is random or event-driven. All Systems Normal applies in every mode. Signal Relay Reset applies only in Free Fly.
 
-[Main Travel JSON catalog](../../Content/Cockpit/ShipStates.json)
+[Free Fly JSON catalog](../../Content/Cockpit/ShipStates.json)
 
 | Field | Use |
 |---|---|

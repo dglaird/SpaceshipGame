@@ -1,7 +1,7 @@
 # Spaceship game guide
 
-**Guide v0.4 · Current cockpit design**
-**Game baseline · v0.1.4**
+**Guide v0.5 · Current cockpit design**
+**Game baseline · v0.1.5**
 
 ## Screen assignments
 
@@ -99,11 +99,11 @@ ESP32s report physical input levels, press counts and analog values using stable
 
 Keep the v0.0.11 joystick fix and ESP32 work off the Unreal game thread. Bound display refresh and serial traffic. Verify cold boot, every launch step, a premature red-button press, display and board reconnects, and a sustained flight with the physical hardware attached. Use v0.0.11 as the benchmark for the recurring freezes.
 
-## Main Travel
+## Free Fly
 
-Main Travel combines open-ended flight with issues the crew can resolve together. The first 15 seconds of flight are quiet. The 2.4-inch OLED carries the current ship status and prompts, and dashboard indicators reflect the current state. The shared catalog filters states by game mode and contains All Systems Normal and one simple co-pilot task.
+Free Fly is the sole gameplay mode and Solar System is the sole environment. Free Fly combines open-ended flight with issues the crew can resolve together. The first 15 seconds of flight are quiet. The 2.4-inch OLED carries the current ship status and prompts, and dashboard indicators reflect the current state. The shared catalog filters states by game mode and contains All Systems Normal and one simple co-pilot task.
 
-[Main Travel design and catalog rules](MainTravel.md) · [State catalog JSON](../../Content/Cockpit/ShipStates.json)
+[Free Fly design and catalog rules](MainTravel.md) · [State catalog JSON](../../Content/Cockpit/ShipStates.json)
 
 ## Guide history
 
@@ -114,4 +114,5 @@ Keep this document as the editable current guide. Save a dated snapshot in the a
 | [v0.1](Archive/v0.1-2026-12-16.md) | 2026-12-16 | Initial radar, screen assignments and launch sequence draft. |
 | [v0.2](Archive/v0.2-2026-12-16.md) | 2026-12-16 | Touchscreen navigation controls, slider-driven radar range, shared map and future communications. |
 | [v0.3](Archive/v0.3-main-travel.md) | 2026-12-16 | Main Travel concept, crew eligibility rules and starter state catalog. |
-| v0.4 (current) | 2026-12-17 | Green radar, one-light launch chase, default test-style controls, red-button jump and Mars/Venus. |
+| [v0.4](Archive/v0.4-2026-12-17.md) | 2026-12-17 | Green radar, one-light launch chase, default test-style controls, red-button jump and Mars/Venus. |
+| v0.5 (current) | 2026-12-28 | Free Fly is the single mode, renamed from Main Travel, with Solar System as the only environment. |

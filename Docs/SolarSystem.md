@@ -1,8 +1,6 @@
-# Solar System flight test
+# Solar System flight
 
-In the packaged game, choose your crew, then change **Destination** from
-**Test** to **Solar System** on the launch screen. The starting area is Earth.
-This flight is unscored and uses the same crew and profile settings as Test.
+In the packaged game, choose your crew and launch Free Fly. The sole environment is the Solar System, starting at Earth. Crew difficulty settings and cooperative ship states apply.
 
 | Control | Action |
 | --- | --- |
@@ -20,8 +18,7 @@ if the boundary stops forward motion. Each destination is a bounded orbital
 flyby. The Moon is a jump destination. Arrival is above the lunar limb, with Earth and the Moon both in view. The Moon also has a minimum approach altitude. The cockpit instruments display speeds in km/s and coordinates and distances in km. The TV flight view is text-free.
 
 Update the OLED firmware to 1.6 and touchscreen firmware to 2.3 to see the
-new readouts on the hardware. The updated firmware also supports Test
-telemetry and the Co-Pilot lamp activity. Close the Arduino Serial Monitor
+new readouts on the hardware. The firmware supports live telemetry and the Co-Pilot lamp activity. Close the Arduino Serial Monitor
 and Python bench simulator before launching. The keyboard controls work
 without the panels.
 

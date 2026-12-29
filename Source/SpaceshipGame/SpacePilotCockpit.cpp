@@ -366,7 +366,7 @@ void ASpacePilotPawn::ApplyCockpitThrottle(float Value)
 	LastPanelThrottle = FPlatformTime::Seconds();
 	if (const auto* PC = Cast<APlayerController>(GetController()))
 	{
-		if (const auto* HUD = PC->GetHUD<ASpaceshipHUD>(); HUD && HUD->UsesMainTravelControls())
+		if (const auto* HUD = PC->GetHUD<ASpaceshipHUD>(); HUD && HUD->UsesFreeFlyControls())
 		{
 			Throttle = PanelThrottle;
 			ThrottleInput = 0.f;
@@ -397,7 +397,7 @@ void ASpacePilotPawn::UpdateCockpitPanels(float DeltaSeconds)
 	const double Now = FPlatformTime::Seconds();
 	if (Now < NextPanelUpdate || PanelIO->Busy.Load()) return;
 	NextPanelUpdate = Now + 0.25;
-	if (HUD && HUD->UsesMainTravelControls() && Now - LastPanelThrottle < 2.0)
+	if (HUD && HUD->UsesFreeFlyControls() && Now - LastPanelThrottle < 2.0)
 	{
 		Throttle = PanelThrottle;
 		if (HasSolarFlight())
@@ -452,7 +452,7 @@ void ASpacePilotPawn::UpdateCockpitPanels(float DeltaSeconds)
 		State->SetStringField(TEXT("message"), Dashboard->GetStringField(TEXT("message")));
 		State->SetNumberField(TEXT("radar_range_km"), Dashboard->GetNumberField(TEXT("radar_range_km")));
 		State->SetNumberField(TEXT("shields"), Dashboard->GetNumberField(TEXT("shields")));
-		State->SetBoolField(TEXT("alarm"), HUD && HUD->UsesMainTravelControls() && !Dashboard->GetStringField(TEXT("action")).IsEmpty());
+		State->SetBoolField(TEXT("alarm"), HUD && HUD->UsesFreeFlyControls() && !Dashboard->GetStringField(TEXT("action")).IsEmpty());
 		State->SetBoolField(TEXT("dashboard"), Dashboard->GetBoolField(TEXT("dashboard")) ||
 			(static_cast<int32>(Dashboard->GetNumberField(TEXT("stations"))) & 2) != 0);
 		State->SetStringField(TEXT("last_event"), TEXT("ARROWS / WASD: FLIGHT   R: RESET"));
