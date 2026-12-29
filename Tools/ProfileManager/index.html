@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spaceship Crew Manager</title>
+<style>
+:root{color-scheme:dark;--bg:#07121e;--panel:#0d2131;--edge:#284456;--text:#eaf5fa;--muted:#9db4c3;--accent:#77d8e9}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 20% 0%,#123148 0,transparent 48%),var(--bg);font:15px/1.5 system-ui,-apple-system,sans-serif;color:var(--text);min-height:100vh}
+header{border-bottom:1px solid var(--edge);padding:20px max(24px,calc((100vw - 1120px)/2));display:flex;align-items:center;justify-content:space-between;gap:18px;background:#081824dd}
+.brand{display:flex;align-items:center;gap:14px}.emblem{width:38px;height:38px;border:1px solid #4d92a5;background:#142c3e;border-radius:11px;display:grid;place-items:center;color:var(--accent);font-size:25px}h1,h2,h3,p{margin:0}h1{font-size:23px;letter-spacing:-.5px}h2{font-size:19px}h3{font-size:15px}.sub{color:var(--muted);font-size:13px}
+main{max-width:1120px;margin:auto;padding:28px 24px 48px}.toolbar,.section-title,.actions{display:flex;align-items:center;justify-content:space-between;gap:12px}.toolbar{margin-bottom:18px;flex-wrap:wrap}.right{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+button,input,select{font:inherit}button{border:1px solid #385467;border-radius:9px;background:#172f40;color:var(--text);padding:9px 15px;cursor:pointer;font-weight:600}button:hover{background:#25485a}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}button:disabled{opacity:.45;cursor:default}.primary{background:#125973;border-color:#21809b;color:#effcff}.primary:hover{background:#18718d}.quiet{background:transparent}.danger{color:#ffb6b6}.small{font-size:13px;padding:7px 11px}
+input[type=text],input[type=date],input[type=password],input[type=search],select{min-width:0;width:100%;border:1px solid #3b596b;border-radius:8px;background:#081a29;color:var(--text);padding:10px 12px}label{display:block;color:#c8dae3;font-size:13px;font-weight:600;margin-bottom:7px}
+.layout{display:grid;grid-template-columns:minmax(0,360px) minmax(0,1fr);gap:22px;align-items:start}.panel{background:var(--panel);border:1px solid var(--edge);border-radius:15px;overflow:hidden}.list-top{padding:18px;border-bottom:1px solid var(--edge)}.list-top input{margin-top:12px}.profiles{display:grid;gap:7px;padding:10px;max-height:65vh;overflow:auto}
+.profile{display:flex;align-items:center;text-align:left;width:100%;padding:10px;gap:12px;background:transparent;border:1px solid transparent;border-radius:11px}.profile[draggable="true"]{cursor:grab}.profile.drag-over{border-top:3px solid var(--accent)}.profile.selected{background:#193b4d;border-color:#4f9eb4}.avatar{width:48px;height:48px;flex:0 0 auto;border:1px solid #527184;background:#173d51;border-radius:12px;display:grid;place-items:center;font-size:22px;color:var(--accent);overflow:hidden}.avatar img{width:100%;height:100%;object-fit:cover}.profile-name{font-weight:650;overflow-wrap:anywhere}.profile-sub{font-size:12px;color:var(--muted)}.tag{background:#293746;border-radius:5px;padding:1px 6px;font-size:11px;color:#b9cbd4;margin-left:auto}
+.editor{padding:25px}.blank{padding:45px 26px;text-align:center;color:var(--muted)}.section-title{margin-bottom:18px}.portrait-row{display:flex;align-items:center;gap:18px;margin-bottom:25px}.portrait-row .avatar{width:94px;height:94px;border-radius:16px;font-size:40px}.portrait-tools{min-width:0}.file{display:block;max-width:100%;font-size:13px;margin-top:8px}input::file-selector-button{color:var(--text);background:#183e50;border:1px solid #34576b;border-radius:7px;padding:7px 10px;cursor:pointer;margin-right:9px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:22px}.roles{display:grid;gap:10px;margin:14px 0 23px}.role{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:center;border:1px solid var(--edge);background:#0a1927;border-radius:10px;padding:12px 14px}.role label{margin:0}.role .lock{display:flex;align-items:center;gap:8px;font-weight:400;margin-top:8px;color:var(--muted)}input[type=checkbox]{accent-color:#47a7bf}.actions{border-top:1px solid var(--edge);padding-top:18px;align-items:center}.notice{border:1px solid #756636;background:#34301a;color:#f3d995;padding:11px 16px;border-radius:9px;margin-bottom:16px}.success{color:#90e5b8}.error{color:#ffb1ab}.feedback{font-size:13px;margin-top:9px;min-height:20px}.login{max-width:400px;margin:42px auto;padding:26px}.login input{margin:15px 0}.login button{width:100%}.hidden,[hidden]{display:none!important}.empty{color:var(--muted);padding:14px;font-size:13px}.filter{display:flex;align-items:center;gap:7px;margin-top:12px;color:var(--muted);font-weight:400}.save-hint{max-width:280px}.archived{opacity:.65}
+@media(max-width:760px){main{padding:18px 14px}.layout{grid-template-columns:1fr}.profiles{max-height:260px}.editor{padding:18px}.two{grid-template-columns:1fr}.toolbar{align-items:flex-start}.role{grid-template-columns:1fr 1fr}header{padding:14px}.brand h1{font-size:19px}.portrait-row{gap:12px}.actions{flex-wrap:wrap}}
+</style>
+</head>
+<body>
+<header><div class="brand"><div class="emblem" aria-hidden="true">✧</div><h1>Spaceship Crew Manager</h1></div><div class="right"><button id="lock" class="quiet small" hidden>Lock</button><button id="close" class="quiet small">Close manager</button></div></header>
+<main>
+<section id="login" class="panel login">
+<h2>Parent settings</h2><p class="sub">Enter the same Parent PIN you use in the game.</p>
+<form id="unlockForm"><label for="pin" class="hidden">Parent PIN</label><input id="pin" type="password" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="Parent PIN" required><button class="primary" type="submit">Unlock profiles</button></form><p id="loginFeedback" class="feedback" role="status"></p>
+</section>
+<section id="workspace" hidden>
+<div id="running" class="notice" hidden>SpaceshipGame is running. Close the game before saving profile changes.</div>
+<div class="toolbar"><div><h2>Crew profiles</h2><p id="count" class="sub"></p></div><div class="right"><button id="refresh" class="quiet small">Refresh</button><button id="add" class="primary">+ Add profile</button></div></div>
+<div class="layout">
+<aside class="panel"><div class="list-top"><label for="search">Find a crew member</label><input id="search" type="search" placeholder="Search names"><label class="filter"><input id="showArchived" type="checkbox"> Show archived profiles</label><p class="sub" style="margin-top:8px">Drag profiles to reorder. Changes save automatically.</p><p id="orderFeedback" class="feedback" role="status"></p></div><div id="profiles" class="profiles"></div></aside>
+<section class="panel" id="editorPanel"><div id="empty" class="blank"><h2>Select a profile</h2><p>Choose a crew member or add a new profile.</p></div>
+<form id="editor" class="editor" hidden>
+<div class="section-title"><div><h2 id="editorTitle">Edit profile</h2><p id="age" class="sub"></p></div><span id="archiveTag" class="tag" hidden>Archived</span></div>
+<div class="portrait-row"><div id="portrait" class="avatar"></div><div class="portrait-tools"><h3>Profile picture</h3><p class="sub">PNG or JPEG, under 8 MB.</p><input id="file" class="file" type="file" accept="image/png,image/jpeg"><button id="remove" type="button" class="quiet small" style="margin-top:8px">Remove picture</button></div></div>
+<div class="two"><div><label for="name">Full name</label><input id="name" type="text" maxlength="48" required></div><div><label for="birthday">Birthday</label><input id="birthday" type="date" required></div></div>
+<h3>Difficulty by role</h3><p class="sub">Defaults are age-adjusted. A lock prevents changes during crew selection.</p>
+<div id="roles" class="roles"></div>
+<div class="actions"><div class="right"><button id="archive" type="button" class="quiet danger small">Archive profile</button><button id="cancel" type="button" class="quiet small">Cancel</button></div><button id="save" type="submit" class="primary">Save profile</button></div>
+<p id="feedback" class="feedback" role="status"></p>
+</form></section></div>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const roles=['Pilot','Co-Pilot','Engineer'];
+let profiles=[],selected=null,revision=null,pictureData=null,removePicture=false,dirty=false,gameRunning=false,editorArchived=false;
+for(const role of roles){
+  const row=document.createElement('div');row.className='role';
+  const label=document.createElement('label');label.textContent=role;label.htmlFor=role;
+  const col=document.createElement('div');
+  const select=document.createElement('select');select.id=role;
+  ['Easier','Standard','Harder'].forEach((name,i)=>select.add(new Option(name,i)));
+  const lock=document.createElement('label');lock.className='lock';const box=document.createElement('input');box.type='checkbox';box.id=role+'Locked';lock.append(box,document.createTextNode('Lock default'));
+  col.append(select,lock);row.append(label,col);$('roles').append(row);
+}
+function message(el,text,error=false){el.textContent=text;el.className='feedback '+(error?'error':'success')}
+async function api(route,body){const opts=body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)};const response=await fetch(route,opts);const data=await response.json();if(!response.ok)throw Error(data.error||'Request failed');return data}
+function ageOf(birth){if(!birth)return '';const parts=birth.split('-').map(Number),today=new Date();if(parts.length!==3)return '';return today.getFullYear()-parts[0]-((today.getMonth()+1<parts[1]||(today.getMonth()+1===parts[1]&&today.getDate()<parts[2]))?1:0)}
+function avatar(el,name,url){el.replaceChildren();el.dataset.avatarSource=url||'';el.textContent=(name||'?').slice(0,1).toUpperCase();if(url){const img=new Image();img.alt='';img.onload=()=>{if(el.dataset.avatarSource===url)el.replaceChildren(img)};img.src=url}}
+function renderList(){const search=$('search').value.toLowerCase();const list=$('profiles');list.replaceChildren();
+ const visible=profiles.filter(p=>(!p.archived||$('showArchived').checked)&&p.name.toLowerCase().includes(search));
+ $('count').textContent=profiles.filter(p=>!p.archived).length+' active · '+profiles.filter(p=>p.archived).length+' archived';
+ for(const p of visible){const b=document.createElement('button');b.type='button';b.className='profile'+(p.id===selected?' selected':'')+(p.archived?' archived':'');
+ const a=document.createElement('div');a.className='avatar';avatar(a,p.name,p.picture?'picture/'+p.id+'?v='+p.revision:null);
+ const text=document.createElement('div');const n=document.createElement('div');n.className='profile-name';n.textContent=p.name;const sub=document.createElement('div');sub.className='profile-sub';sub.textContent='Age '+ageOf(p.birthday);text.append(n,sub);b.append(a,text);
+ if(p.archived){const tag=document.createElement('span');tag.className='tag';tag.textContent='Archived';b.append(tag)}
+ b.draggable=!gameRunning;
+ b.ondragstart=e=>{e.dataTransfer.setData('text/plain',p.id);e.dataTransfer.effectAllowed='move'};
+ b.ondragover=e=>{if(!gameRunning){e.preventDefault();b.classList.add('drag-over')}};
+ b.ondragleave=()=>b.classList.remove('drag-over');
+ b.ondrop=async e=>{e.preventDefault();b.classList.remove('drag-over');const from=e.dataTransfer.getData('text/plain');if(from===p.id||!profiles.some(x=>x.id===from))return;
+ const prior=profiles.map(x=>x.id),ids=prior.filter(x=>x!==from);const after=e.clientY>b.getBoundingClientRect().top+b.offsetHeight/2;ids.splice(ids.indexOf(p.id)+(after?1:0),0,from);
+ try{await api('reorder',{ids,prior_ids:prior});await reload();message($('orderFeedback'),'Order saved.')}catch(err){message($('orderFeedback'),err.message,true)}};
+ b.onclick=()=>{if(canDiscard())openProfile(p)};list.append(b)}
+ if(!visible.length){const empty=document.createElement('p');empty.className='empty';empty.textContent='No matching profiles.';list.append(empty)}
+}
+function canDiscard(){return !dirty||confirm('Discard unsaved profile changes?')}
+function setRunning(value){gameRunning=value;$('running').hidden=!value;$('save').disabled=value;$('archive').disabled=value}
+async function reload(){const data=await api('profiles');profiles=data.profiles;setRunning(data.game_running);renderList()}
+function openProfile(p){selected=p?.id||null;revision=p?.revision||null;editorArchived=!!p?.archived;pictureData=null;removePicture=false;dirty=false;$('editor').hidden=false;$('empty').hidden=true;
+ $('editorTitle').textContent=p?'Edit '+p.name:'New profile';$('name').value=p?.name||'';$('birthday').value=p?.birthday||'';$('file').value='';$('archive').hidden=!p;$('archive').textContent=editorArchived?'Restore profile':'Archive profile';$('archiveTag').hidden=!editorArchived;$('remove').disabled=!p?.picture;
+ for(const role of roles){$(role).value=p?.[role]??1;$(role+'Locked').checked=!!p?.[role+'Locked']}
+ $('age').textContent=p?'Age '+ageOf(p.birthday):'';avatar($('portrait'),p?.name,p?.picture?'picture/'+p.id+'?v='+p.revision:null);message($('feedback'),'');renderList();
+}
+function clearEditor(){selected=revision=null;dirty=false;$('editor').hidden=true;$('empty').hidden=false;renderList()}
+$('editor').addEventListener('input',()=>{dirty=true;$('age').textContent=$('birthday').value?'Age '+ageOf($('birthday').value):''});
+$('file').onchange=async()=>{const f=$('file').files[0];if(!f)return;try{if(f.size>8*1024*1024||!['image/png','image/jpeg'].includes(f.type))throw Error('Choose a PNG or JPEG file under 8 MB.');const url=URL.createObjectURL(f);const preview=new Image();preview.src=url;await preview.decode();$('portrait').dataset.avatarSource=url;$('portrait').replaceChildren(preview);const reader=new FileReader();pictureData=await new Promise((resolve,reject)=>{reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=reject;reader.readAsDataURL(f)});removePicture=false;dirty=true;$('remove').disabled=false;message($('feedback'),'Picture ready. Save the profile to import it.')}catch(e){message($('feedback'),e.message,true);$('file').value=''}};
+$('remove').onclick=()=>{pictureData=null;removePicture=true;dirty=true;$('file').value='';avatar($('portrait'),$('name').value);$('remove').disabled=true};
+async function save(archive=editorArchived){const change={id:selected,revision,name:$('name').value,birthday:$('birthday').value,archived:archive,image:pictureData,remove_picture:removePicture};for(const role of roles){change[role]=Number($(role).value);change[role+'Locked']=$(role+'Locked').checked}
+ try{$('save').disabled=true;$('archive').disabled=true;const p=await api('save',change);await reload();if(p.archived)$('showArchived').checked=true;openProfile(p);message($('feedback'),'Saved to the crew database.')}catch(e){message($('feedback'),e.message,true)}finally{setRunning(gameRunning)}}
+$('editor').onsubmit=e=>{e.preventDefault();save()};
+$('archive').onclick=()=>{if(editorArchived||confirm('Archive this profile? Its flight history will be retained.'))save(!editorArchived)};
+$('add').onclick=()=>{if(canDiscard()){openProfile(null);$('name').focus()}};$('cancel').onclick=()=>{if(canDiscard())clearEditor()};
+$('refresh').onclick=async()=>{if(canDiscard()){try{await reload();const p=profiles.find(p=>p.id===selected);p?openProfile(p):clearEditor()}catch(e){message($('feedback'),e.message,true)}}};
+$('search').oninput=renderList;$('showArchived').onchange=renderList;
+async function showWorkspace(){ $('login').hidden=true;$('workspace').hidden=false;$('lock').hidden=false;await reload()}
+$('unlockForm').onsubmit=async e=>{e.preventDefault();try{await api('unlock',{pin:$('pin').value});$('pin').value='';await showWorkspace()}catch(e){message($('loginFeedback'),e.message,true)}};
+$('lock').onclick=async()=>{if(canDiscard()){await api('lock',{});clearEditor();profiles=[];$('workspace').hidden=true;$('login').hidden=false;$('lock').hidden=true;$('pin').focus()}};
+$('close').onclick=async()=>{if(canDiscard()){await api('close',{});dirty=false;document.body.replaceChildren();const main=document.createElement('main');main.textContent='Profile manager closed. You can close this tab.';document.body.append(main)}};
+setInterval(async()=>{if($('workspace')&&!$('workspace').hidden){try{const s=await api('status');setRunning(s.game_running)}catch{}}},3000);
+window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}});
+api('status').then(s=>{if(s.unlocked)showWorkspace();else $('pin').focus()}).catch(e=>message($('loginFeedback'),e.message,true));
+</script>
+</body>
+</html>

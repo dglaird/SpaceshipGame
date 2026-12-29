@@ -71,7 +71,7 @@ private:
 	TSharedPtr<FJsonObject> ActiveRun;
 	TArray<TSharedPtr<FJsonObject>> Crew;
 	TArray<int32> Difficulty;
-	int32 ProfileSort = 0;
+	int32 ProfileSort = 5;
 	TSharedPtr<SVerticalBox> Menu;
 	TSharedPtr<SWidget> Overlay;
 	TSharedPtr<SWindow> ConsoleWindow, RadarWindow;

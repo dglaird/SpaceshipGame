@@ -403,7 +403,7 @@ void ASpaceshipHUD::AddProfileGrid(bool bManage)
 	static const TArray<TSharedPtr<FString>> SortOptions = {
 		MakeShared<FString>(TEXT("Name A–Z")), MakeShared<FString>(TEXT("Name Z–A")),
 		MakeShared<FString>(TEXT("Youngest first")), MakeShared<FString>(TEXT("Oldest first")),
-		MakeShared<FString>(TEXT("Recently added"))
+		MakeShared<FString>(TEXT("Recently added")), MakeShared<FString>(TEXT("Custom order"))
 	};
 	Menu->AddSlot().AutoHeight().Padding(0, 0, 0, 8)
 		[SNew(SHorizontalBox)
@@ -428,7 +428,7 @@ void ASpaceshipHUD::AddProfileGrid(bool bManage)
 		const auto Profile = Entry->AsObject();
 		if (bManage || !Profile->GetBoolField(TEXT("archived"))) Profiles.Add(Profile);
 	}
-	Profiles.StableSort([this](const TSharedPtr<FJsonObject>& A, const TSharedPtr<FJsonObject>& B)
+	if (ProfileSort != 5) Profiles.StableSort([this](const TSharedPtr<FJsonObject>& A, const TSharedPtr<FJsonObject>& B)
 	{
 		const FString AName = A->GetStringField(TEXT("name"));
 		const FString BName = B->GetStringField(TEXT("name"));
